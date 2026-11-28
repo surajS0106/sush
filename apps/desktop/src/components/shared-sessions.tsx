@@ -5,7 +5,24 @@
 // suggestions). The share dialog itself is `share-dialog.tsx`.
 
 import type { FileUIPart } from "ai";
-import { ArrowUpIcon, EyeIcon, HistoryIcon, ImagePlusIcon, LightbulbIcon, LogInIcon, NavigationIcon, PauseIcon, PlusIcon, RadioIcon, XIcon } from "lucide-react";
+import {
+  ArrowUpIcon,
+  EyeIcon,
+  FolderIcon,
+  FolderKanbanIcon,
+  FolderOpenIcon,
+  FolderPlusIcon,
+  HistoryIcon,
+  ImagePlusIcon,
+  LightbulbIcon,
+  LogInIcon,
+  MessageSquareIcon,
+  NavigationIcon,
+  PauseIcon,
+  PlusIcon,
+  RadioIcon,
+  XIcon,
+} from "lucide-react";
 import { useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { toast } from "sonner";
 
@@ -14,6 +31,17 @@ import { openShare } from "@/components/session-actions";
 import { ShareAccountSetup } from "@/components/share-dialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { SidebarGroup, SidebarGroupLabel, SidebarMenu, SidebarMenuAction, SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar";
 import { Textarea } from "@/components/ui/textarea";
@@ -37,9 +65,11 @@ import {
   watchers,
   type ShareHistoryEntry,
 } from "@/lib/share";
-import { createStore, useConversations, type Conversation } from "@/lib/store";
+import { useProjects } from "@/lib/projects";
+import { createStore, getOrCreateEmptyConversation, useConversations, type Conversation } from "@/lib/store";
 import { errorMessage, type RunStatus, type ShareView } from "@/lib/tauri";
 import { cn, isMobile } from "@/lib/utils";
+import { addWorkspace, useWorkspaces } from "@/lib/workspaces";
 
 /** Images a guest may attach, as the host takes them. */
 const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
@@ -171,14 +201,7 @@ export function SharedGroup({
     <SidebarGroup className="py-0">
       <div className={sectionHeaderClass}>
         <SidebarGroupLabel className={sectionLabelClass}>Shared</SidebarGroupLabel>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <button type="button" aria-label="Join a shared session" className={cn(toolbarButtonClass, sectionButtonClass)} onClick={openJoin}>
-              <PlusIcon />
-            </button>
-          </TooltipTrigger>
-          <TooltipContent side="bottom">Join a shared session</TooltipContent>
-        </Tooltip>
+        <NewSharedMenu onOpenSession={onOpenSession} />
       </div>
       <SidebarMenu>
         {joined.map((s) => (
@@ -247,6 +270,83 @@ export function SharedGroup({
   );
 }
 
+/**
+ * The Shared section's "+": start a session that's shared from the outset (a chat, Cowork in a folder,
+ * or a chat in a project), or join someone else's. Starting one opens the new session and its share
+ * dialog, which handles signing in to the relay and going live.
+ */
+function NewSharedMenu({ onOpenSession }: { onOpenSession: (id: string) => void }) {
+  const workspaces = useWorkspaces();
+  const projects = useProjects();
+  const start = (workspaceId?: string, projectId?: string) => {
+    const id = getOrCreateEmptyConversation(workspaceId, projectId).id;
+    onOpenSession(id);
+    openShare(id);
+  };
+  const addFolder = async () => {
+    try {
+      const w = await addWorkspace();
+      if (w) start(w.id);
+    } catch (e) {
+      toast.error(errorMessage(e));
+    }
+  };
+  return (
+    <DropdownMenu>
+      <Tooltip disableHoverableContent>
+        <TooltipTrigger asChild>
+          <DropdownMenuTrigger asChild>
+            <button type="button" aria-label="New shared session" className={cn(toolbarButtonClass, sectionButtonClass)}>
+              <PlusIcon />
+            </button>
+          </DropdownMenuTrigger>
+        </TooltipTrigger>
+        <TooltipContent side="right">Start or join a shared session</TooltipContent>
+      </Tooltip>
+      <DropdownMenuContent className="w-60" side={isMobile ? "bottom" : "right"} align="start">
+        <DropdownMenuLabel className="text-xs text-muted-foreground">Start shared</DropdownMenuLabel>
+        <DropdownMenuItem onSelect={() => start()}>
+          <MessageSquareIcon /> <span>Chat</span>
+        </DropdownMenuItem>
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger>
+            <FolderOpenIcon /> <span>Cowork in a folder</span>
+          </DropdownMenuSubTrigger>
+          <DropdownMenuSubContent className="w-56">
+            {workspaces.map((w) => (
+              <DropdownMenuItem key={w.id} onSelect={() => start(w.id)} title={w.root}>
+                <FolderIcon /> <span className="truncate">{w.name}</span>
+              </DropdownMenuItem>
+            ))}
+            {workspaces.length > 0 && <DropdownMenuSeparator />}
+            <DropdownMenuItem onSelect={() => void addFolder()}>
+              <FolderPlusIcon /> <span>Add a folder…</span>
+            </DropdownMenuItem>
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
+        {projects.length > 0 && (
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger>
+              <FolderKanbanIcon /> <span>Chat in a project</span>
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent className="w-56">
+              {projects.map((p) => (
+                <DropdownMenuItem key={p.id} onSelect={() => start(undefined, p.id)}>
+                  <FolderKanbanIcon /> <span className="truncate">{p.name}</span>
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
+        )}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={openJoin}>
+          <LogInIcon /> <span>Join with a link…</span>
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 function StatusMark({ share }: { share: ShareView }) {
   if (share.status === "live") return <span className="ml-auto size-1.5 shrink-0 rounded-full bg-brand" aria-label="Live" />;
   const label = share.status === "lobby" ? "waiting" : share.status === "ended" ? "ended" : "offline";
@@ -260,7 +360,12 @@ export function ShareButton({ conversation }: { conversation: Conversation }) {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <Button variant="ghost" size="sm" aria-label="Share" className="h-7 gap-1.5 rounded-full px-2.5 text-xs" onClick={() => openShare(conversation.id)}>
+        <Button
+          size="sm"
+          aria-label="Share"
+          className="h-7 gap-1.5 rounded-full bg-brand px-3 text-xs font-medium text-brand-foreground shadow-sm hover:bg-brand/85"
+          onClick={() => openShare(conversation.id)}
+        >
           <RadioIcon className="size-3.5" /> <span className={cn(isMobile && "max-md:hidden")}>Share</span>
         </Button>
       </TooltipTrigger>

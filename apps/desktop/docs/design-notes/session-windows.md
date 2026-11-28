@@ -1,8 +1,12 @@
 # Session Windows (Tab Tear-off) — Design Notes
 
-Last updated: 2026-10-12
+Last updated: 2026-11-29
 
 ## What changed
+
+### 2026-11-29
+- + (New tab) and Ctrl+T always open a tab now. Before, they did nothing on a blank "New chat" tab: `getOrCreateEmptyConversation` handed back that same untouched chat, and `openInNewTab` ignores the active id. When the empty chat was open in a different tab, they switched to that tab instead. The function now takes a `skip` list (`src/lib/store.ts`). The new-tab paths in `App.tsx` (`startChat`, `startCowork`, `startInProject` when not `inPlace`) pass the strip's open ids, so an untouched chat is reused only if no tab shows it. Otherwise a fresh one is made. Paths that open in place (leaving incognito, a prefilled request, a board task) still reuse the open blank chat.
+- Closing a tab no longer hesitates. A frame-by-frame look at a recording showed the closed tab stopping at 96px for about 330ms while it faded, then the next tab jumping left. `minWidth` in `OPEN_TAB`/`HIDDEN_TAB` was a bare number. motion (`numberValueTypes` in motion-dom) adds `px` only to properties it knows, and `minWidth` isn't one. Each frame therefore wrote a unitless length, which the browser rejects, and the `96px` from React's render stayed. It is now `"96px"`/`"0px"`, so it animates (`src/components/session-tabs.tsx`).
 
 ### 2026-10-12
 - Drag choreography (`src/components/session-tabs.tsx`). While docked, the tab moves along x and gives up to 6px vertically with exponential resistance. At 28px out of the strip (or outside the window), it pops out: its slot shrinks to 0 and the neighbours slide over. On release the slot stays closed until the move is known (`tab_drop`); it reopens only if the tab stayed. An earlier version docked the tab back on release, then removed it once the new window opened. The next tab jumped back 224px and then slid forward again; a WebKit trace of a reproduction showed this. At the same moment, a floating preview springs from the tab's position to the pointer. The preview is the tab itself (icon and title, 208px), lifted with a shadow. It leans up to 4 degrees with horizontal velocity. Coming back within 14px docks the tab again; the gap between 28 and 14 keeps it from flickering at the edge. Letting go while it is out moves it to another window, and the preview fades. New and closed tabs grow and shrink in place.
@@ -27,6 +31,8 @@ People work on several sessions side by side, and the tab strip already behaves 
 Each webview keeps its own in-memory copy of the store for synchronous reads. A second window therefore had to be kept in step explicitly. Rust already owned the run frames, so the single channel became one channel per window. UI-owned tools such as `memory_write` and automations must run exactly once, so one window leads. That window is `main`, falling back to the next window when `main` closes.
 
 Cowork panel visibility stays per window. If it followed every window, opening the browser pane in one window would open it everywhere, and the single native browser webview would jump between windows.
+
+Reusing an untouched chat keeps empty sessions from piling up, but a new tab is a promise the user can see. A blank tab already open doesn't count as spare, so a second empty chat can now exist. That costs nothing: the sidebar lists only chats with messages.
 
 ## What makes it stand out
 

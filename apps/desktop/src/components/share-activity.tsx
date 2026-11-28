@@ -149,6 +149,10 @@ export function RoomDock({ share, catalog }: { share: ShareView; catalog: Provid
   const unread = useUnread(share);
   if (!isLive(share) || share.status === "lobby") return null;
   const online = everyone(share).filter((m) => m.online);
+  // Collapsed with something new: the pill lights up and shows the newest message in place of the count.
+  const waiting = unread > 0 && !open;
+  const latest = waiting ? share.comments.findLast((c) => c.author.userId !== share.me && !c.deleted) : undefined;
+  const preview = latest && (latest.text.trim() || (latest.files?.length ? "sent an image" : ""));
   return (
     <div className="pointer-events-none absolute inset-0 z-30 @container/room">
       {open && <RoomWindow share={share} catalog={catalog} onClose={() => setRoomOpen(share.threadId, false)} />}
@@ -157,24 +161,42 @@ export function RoomDock({ share, catalog }: { share: ShareView; catalog: Provid
         type="button"
         onClick={() => setRoomOpen(share.threadId, !open)}
         aria-expanded={open}
-        className="pointer-events-auto absolute right-4 bottom-4 flex items-center gap-2 rounded-full border bg-background/95 py-1.5 pr-3 pl-1.5 text-sm shadow-lg shadow-black/5 backdrop-blur transition-colors hover:bg-muted @max-[1180px]/room:hidden"
+        aria-label={waiting ? `Group chat, ${unread} unread` : undefined}
+        className={cn(
+          "pointer-events-auto absolute right-4 bottom-4 flex max-w-96 items-center gap-2 rounded-full border bg-background/95 py-1.5 pr-3 pl-1.5 text-sm shadow-lg shadow-black/5 backdrop-blur transition-colors hover:bg-muted @max-[1180px]/room:hidden",
+          waiting && "border-brand/60 bg-brand/10 shadow-brand/20 hover:bg-brand/15",
+        )}
       >
-        <span className="relative flex size-7 items-center justify-center rounded-full bg-brand/12 text-brand">
-          <UsersIcon className="size-3.5" />
-          {unread > 0 && !open && (
-            <span className="absolute -top-1 -right-1 min-w-4 rounded-full bg-brand px-1 text-center text-[10px] leading-4 font-medium text-brand-foreground">
+        <span className={cn("relative flex size-7 shrink-0 items-center justify-center rounded-full bg-brand/12 text-brand", waiting && "bg-brand text-brand-foreground")}>
+          {/* Pulses three times per new message (keyed by it), then rests. */}
+          {waiting && (
+            <span
+              key={latest?.id}
+              className="absolute inset-0 rounded-full bg-brand/60 opacity-0 motion-safe:animate-[ping_1s_cubic-bezier(0,0,0.2,1)_3]"
+              aria-hidden
+            />
+          )}
+          <UsersIcon className="relative size-3.5" />
+          {waiting && (
+            <span className="absolute -top-1 -right-1 min-w-4 rounded-full bg-foreground px-1 text-center text-[10px] leading-4 font-medium text-background ring-2 ring-background">
               {countBadge(unread)}
             </span>
           )}
         </span>
-        <span className="font-medium">Group chat</span>
-        <span className="text-muted-foreground">· {online.length} online</span>
-        <span className="flex -space-x-1.5">
+        <span className="shrink-0 font-medium">Group chat</span>
+        {latest && preview ? (
+          <span className="min-w-0 truncate text-foreground/80">
+            · <span className="font-medium text-foreground">{latest.author.name}:</span> {preview}
+          </span>
+        ) : (
+          <span className="shrink-0 text-muted-foreground">· {online.length} online</span>
+        )}
+        <span className="flex shrink-0 -space-x-1.5">
           {online.slice(0, 3).map((m) => (
-            <UserAvatar key={m.userId} image={safeImage(m.image)} name={m.name} className="size-5 text-[9px] ring-2 ring-background" />
+            <UserAvatar key={m.userId} image={safeImage(m.image)} name={m.name} colorSeed={m.userId === share.me ? null : m.userId} className="size-5 text-[9px] ring-2 ring-background" />
           ))}
         </span>
-        <ChevronDownIcon className={cn("size-4 text-muted-foreground transition-transform", !open && "rotate-180")} />
+        <ChevronDownIcon className={cn("size-4 shrink-0 text-muted-foreground transition-transform", !open && "rotate-180")} />
       </button>
     </div>
   );
@@ -235,9 +257,19 @@ function RoomWindow({ share, catalog, onClose }: { share: ShareView; catalog: Pr
           </p>
         </div>
         {view === "chat" && (
-          <IconButton label="People and activity" onClick={() => setView("session")}>
-            <EllipsisIcon />
-          </IconButton>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                aria-label="People and activity"
+                onClick={() => setView("session")}
+                className="flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground"
+              >
+                <ActivityIcon className="size-4" />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent>People and activity</TooltipContent>
+          </Tooltip>
         )}
         <IconButton label="Close the group chat" onClick={onClose}>
           <XIcon />
@@ -264,7 +296,7 @@ const GROUP_MS = 5 * 60_000;
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** Text with its `@mentions` of people in the room (and Sush) picked out. */
-function MentionText({ text, names }: { text: string; names: string[] }) {
+function MentionText({ text, names, onBrand }: { text: string; names: string[]; onBrand?: boolean }) {
   const pattern = useMemo(() => {
     const all = [...new Set(["Sush", ...names])].filter(Boolean).sort((a, b) => b.length - a.length);
     return new RegExp(`@(${all.map(escape).join("|")})(?![\\w])`, "gi");
@@ -275,7 +307,7 @@ function MentionText({ text, names }: { text: string; names: string[] }) {
     const at = m.index ?? 0;
     if (at > last) out.push(text.slice(last, at));
     out.push(
-      <span key={at} className="rounded-md bg-brand/12 px-1 py-px font-medium text-brand">
+      <span key={at} className={cn("rounded-md px-1 py-px font-medium", onBrand ? "bg-brand-foreground/20 text-brand-foreground" : "bg-brand/12 text-brand")}>
         {m[0]}
       </span>,
     );
@@ -359,24 +391,27 @@ function Bubble({
     );
 
   return (
-    <div className={cn("group/msg flex gap-2.5", first ? "mt-3.5 first:mt-0" : "mt-1")}>
-      {!first ? (
+    <div className={first ? "mt-3.5 first:mt-0" : "mt-1"}>
+    <div className={cn("group/msg flex gap-2.5", mine && "flex-row-reverse")}>
+      {mine ? null : !first ? (
         <span className="w-8 shrink-0" />
       ) : sush ? (
         <SushAvatar />
       ) : (
-        <UserAvatar image={safeImage(comment.author.image)} name={comment.author.name} className="size-8 text-xs" />
+        <UserAvatar image={safeImage(comment.author.image)} name={comment.author.name} colorSeed={comment.author.userId} className="size-8 text-xs" />
       )}
-      <div className={cn("flex min-w-0 flex-col items-start", editing ? "flex-1" : "max-w-[85%]")}>
-        {first && (
+      <div className={cn("flex min-w-0 flex-col", mine ? "items-end" : "items-start", editing ? "flex-1" : "max-w-[85%]")}>
+        {first && mine ? (
+          <p className="mb-1 text-[11px] leading-none text-muted-foreground">{time(comment.at)}</p>
+        ) : first && (
           <p className="mb-1 flex items-center gap-1.5 leading-none">
-            <span className="truncate text-[13px] font-semibold">{mine ? "You" : comment.author.name}</span>
+            <span className="truncate text-[13px] font-semibold">{comment.author.name}</span>
             {sush && <span className="rounded bg-muted px-1 py-0.5 text-[9px] font-semibold tracking-wide text-muted-foreground uppercase">App</span>}
             <span className="shrink-0 text-[11px] text-muted-foreground">{time(comment.at)}</span>
           </p>
         )}
         {comment.deleted ? (
-          <p className="rounded-2xl rounded-tl-md border border-dashed px-3 py-1.5 text-xs text-muted-foreground italic">This message was deleted.</p>
+          <p className={cn("rounded-2xl border border-dashed px-3 py-1.5 text-xs text-muted-foreground italic", mine ? "rounded-tr-md" : "rounded-tl-md")}>This message was deleted.</p>
         ) : editing ? (
           <div className="w-full rounded-2xl border bg-background p-1.5 focus-within:border-ring/50 focus-within:ring-3 focus-within:ring-ring/15">
             <textarea
@@ -408,10 +443,10 @@ function Bubble({
             </div>
           </div>
         ) : (
-          <div className="flex max-w-full items-start gap-1">
-            <div className="flex min-w-0 flex-col items-start">
+          <div className={cn("flex max-w-full items-start gap-1", mine && "flex-row-reverse")}>
+            <div className={cn("flex min-w-0 flex-col", mine ? "items-end" : "items-start")}>
               {!!comment.files?.length && (
-                <div className="mb-1 flex flex-wrap gap-1.5">
+                <div className={cn("mb-1 flex flex-wrap gap-1.5", mine && "justify-end")}>
                   {comment.files.map((f, i) =>
                     f.url ? (
                       <ImageLightbox key={i} src={f.url} alt={f.filename ?? "Image"} caption={f.filename} detail={`${comment.author.name} · ${time(comment.at)}`}>
@@ -432,12 +467,13 @@ function Bubble({
                 <div
                   title={first ? undefined : time(comment.at)}
                   className={cn(
-                    "max-w-full rounded-2xl rounded-tl-md px-3 py-2 text-sm leading-relaxed break-words",
-                    sush ? "border bg-background" : mine ? "bg-brand/10 whitespace-pre-wrap" : "bg-muted whitespace-pre-wrap",
+                    "max-w-full rounded-2xl px-3 py-2 text-sm leading-relaxed break-words",
+                    mine ? "rounded-tr-md" : "rounded-tl-md",
+                    sush ? "border bg-background" : mine ? "bg-brand text-brand-foreground whitespace-pre-wrap" : "bg-muted whitespace-pre-wrap",
                   )}
                 >
-                  {sush ? <MessageResponse className="text-sm">{comment.text}</MessageResponse> : <MentionText text={comment.text} names={names} />}
-                  {comment.editedAt && <span className="ml-1.5 text-[11px] text-muted-foreground">(edited)</span>}
+                  {sush ? <MessageResponse className="text-sm">{comment.text}</MessageResponse> : <MentionText text={comment.text} names={names} onBrand={mine} />}
+                  {comment.editedAt && <span className={cn("ml-1.5 text-[11px]", mine ? "text-brand-foreground/70" : "text-muted-foreground")}>(edited)</span>}
                 </div>
               )}
             </div>
@@ -455,7 +491,7 @@ function Bubble({
                   <EllipsisIcon className="size-3.5" />
                 </button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" className="min-w-40">
+              <DropdownMenuContent align={mine ? "end" : "start"} className="min-w-40">
                 {comment.text && (
                   <DropdownMenuItem onSelect={copy}>
                     <CopyIcon /> Copy text
@@ -505,12 +541,14 @@ function Bubble({
             {forwarded ? (share.role === "collaborator" ? "Suggested to the host" : "Sent to the agent") : "Send to the agent"}
           </button>
         )}
-        {sushState && (
-          <div ref={status} className="mt-2 w-full">
-            {sushState.kind === "thinking" ? <SushTyping /> : <SushFailed state={sushState} catalog={catalog} />}
-          </div>
-        )}
       </div>
+    </div>
+      {/* Sush's reply comes from the left, whoever asked. */}
+      {sushState && (
+        <div ref={status} className={cn("mt-2", sushState.kind !== "thinking" && "pl-10.5")}>
+          {sushState.kind === "thinking" ? <SushTyping /> : <SushFailed state={sushState} catalog={catalog} />}
+        </div>
+      )}
       <Dialog open={confirming} onOpenChange={setConfirming}>
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
@@ -697,7 +735,7 @@ function Chat({ share, people, catalog }: { share: ShareView; people: ShareMembe
           key: m.userId,
           name: m.name,
           hint: m.online ? "Here now" : "Away",
-          avatar: <UserAvatar image={safeImage(m.image)} name={m.name} className="size-8 text-xs" />,
+          avatar: <UserAvatar image={safeImage(m.image)} name={m.name} colorSeed={m.userId === share.me ? null : m.userId} className="size-8 text-xs" />,
         })),
     ];
     return all.filter((o) => o.name.toLowerCase().includes(q)).slice(0, 6);
@@ -996,7 +1034,7 @@ function People({ share, people }: { share: ShareView; people: ShareMember[] }) 
     return (
       <li key={m.userId} className="flex items-center gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-foreground/[0.03]">
         <span className="relative shrink-0">
-          <UserAvatar image={safeImage(m.image)} name={m.name} className={cn("size-8 text-xs", !m.online && "opacity-50 grayscale")} />
+          <UserAvatar image={safeImage(m.image)} name={m.name} colorSeed={m.userId === share.me ? null : m.userId} className={cn("size-8 text-xs", !m.online && "opacity-50 grayscale")} />
           <span
             className={cn("absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full ring-2 ring-background", m.online ? "bg-green-500" : "bg-muted-foreground/40")}
             aria-label={m.online ? "Online" : "Away"}

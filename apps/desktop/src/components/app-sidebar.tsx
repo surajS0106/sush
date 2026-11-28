@@ -322,13 +322,13 @@ export function AppSidebar({
           <SidebarGroup className="py-0">
             <div className={sectionHeaderClass}>
               <SidebarGroupLabel className={sectionLabelClass}>Projects</SidebarGroupLabel>
-              <Tooltip>
+              <Tooltip disableHoverableContent>
                 <TooltipTrigger asChild>
                   <button type="button" aria-label="New project" className={cn(toolbarButtonClass, sectionButtonClass)} onClick={() => openProjectEditor()}>
                     <PlusIcon />
                   </button>
                 </TooltipTrigger>
-                <TooltipContent side="bottom">New project</TooltipContent>
+                <TooltipContent side="right">New project</TooltipContent>
               </Tooltip>
             </div>
             <SidebarMenu>
@@ -632,8 +632,10 @@ function SessionRow({
           <LoaderCircleIcon className="animate-spin text-muted-foreground" />
         ) : automated ? (
           <TimerIcon className="text-muted-foreground" aria-label="Automation run" />
+        ) : c.workspaceId ? (
+          <FolderIcon className="text-muted-foreground" aria-label="Cowork session" />
         ) : (
-          c.workspaceId && <FolderIcon className="text-muted-foreground" aria-label="Cowork session" />
+          <MessageSquareIcon className="text-muted-foreground" aria-label="Chat" />
         )}
         <span>{c.title}</span>
         {status === "needs-input" && (
@@ -726,7 +728,7 @@ function SessionsMenu({
 }) {
   return (
     <DropdownMenu>
-      <Tooltip>
+      <Tooltip disableHoverableContent>
         <TooltipTrigger asChild>
           <DropdownMenuTrigger asChild>
             <button type="button" aria-label="Session options" className={cn(toolbarButtonClass, sectionButtonClass)}>
@@ -734,7 +736,7 @@ function SessionsMenu({
             </button>
           </DropdownMenuTrigger>
         </TooltipTrigger>
-        <TooltipContent side="bottom">Session options</TooltipContent>
+        <TooltipContent side="right">Session options</TooltipContent>
       </Tooltip>
       <DropdownMenuContent className="w-44" align="end">
         <DropdownMenuItem onSelect={onNew}>

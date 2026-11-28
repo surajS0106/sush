@@ -350,9 +350,11 @@ const SETTLE = { type: "spring", stiffness: 420, damping: 34 } as const;
 /**
  * The tab's own size, matching `w-52 pl-2.5 pr-1`. The minimum width (for when the strip is
  * crowded) grows and shrinks with it, or a new tab would snap open to it before growing.
+ * It's given in px: motion adds units only to properties it knows, and `minWidth` isn't one, so
+ * as a bare number every frame was rejected by the browser and a closing tab held at 96px, then jumped.
  */
-const OPEN_TAB = { width: 208, minWidth: 96, opacity: 1, paddingLeft: 10, paddingRight: 4 };
-const HIDDEN_TAB = { width: 0, minWidth: 0, opacity: 0, paddingLeft: 0, paddingRight: 0 };
+const OPEN_TAB = { width: 208, minWidth: "96px", opacity: 1, paddingLeft: 10, paddingRight: 4 };
+const HIDDEN_TAB = { width: 0, minWidth: "0px", opacity: 0, paddingLeft: 0, paddingRight: 0 };
 
 /**
  * One tab. Drag along the strip to reorder. Pull it down and it gives a little,

@@ -1,8 +1,11 @@
 # Session organisation (incognito, projects, session actions) — Design Notes
 
-Last updated: 2026-10-12
+Last updated: 2026-11-29
 
 ## What changed
+
+### 2026-11-29 (chat icon in the sidebar)
+- Plain chats in the sidebar's session list now lead with a muted `MessageSquareIcon` (label "Chat"), where Cowork sessions show `FolderIcon`. Working (spinner) and automation (timer) icons still take precedence (`SessionRow` in `components/app-sidebar.tsx`).
 
 ### 2026-10-12 (session menu in the active tab)
 - The session chevron now sits inside the active tab, between its title and ×, instead of after the + button. `SessionTabs` takes an `activeMenu` node and gives it to whichever tab is active; `App.tsx` passes `SessionMenu` for the open session and `AppHeader` no longer renders it (`components/session-tabs.tsx`, `App.tsx`).
@@ -33,6 +36,8 @@ Last updated: 2026-10-12
 - `ChatView`: "You’re incognito" greeting, a dashed composer outline and an explanation under it. A line at the top of the transcript says the chat isn't saved. Project chats show the project name above the greeting. Incognito tabs use the ghost icon (`session-tabs.tsx`).
 
 ## Why
+
+Only Cowork rows had a leading icon, so a plain chat's title started at the icon column and a mixed list had two left edges. Giving every row an icon lines the titles up and makes the kind of each session readable at a glance (bubble for chat, folder for Cowork), matching the Chat / Cowork toggle.
 
 Placed after the tab strip, the chevron sat past the + button and read as a menu for the strip or for new tabs, not for the open session. Inside the active tab it is attached to the thing it acts on, as in browsers that put a tab's controls on the tab. It moves with the tab when tabs are reordered and disappears from tabs that aren't open, so it never points at the wrong session.
 

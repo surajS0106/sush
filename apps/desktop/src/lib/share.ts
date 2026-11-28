@@ -276,11 +276,31 @@ export async function startShare(threadId: string, e2e = true) {
   return api.shareStart(thread, e2e, usageCounts.get());
 }
 
-/** A fresh invite link, copied to the clipboard: to watch, or also to suggest. Each one can be revoked on its own. */
-export async function copyInvite(threadId: string, roleCap: "viewer" | "collaborator" = "viewer") {
-  const invite = await api.shareInviteCreate(threadId, roleCap);
-  await navigator.clipboard.writeText(invite.link);
-  return invite;
+/**
+ * Copy text that isn't known yet. WebKit allows a clipboard write only while the click is being handled, so a
+ * `writeText` after an await is refused (NotAllowedError). The write starts now with a promise of the text
+ * (`ClipboardItem`), falling back to `writeText` once it arrives. Call it before any await. False if refused.
+ */
+function copyWhenReady(text: Promise<string>): Promise<boolean> {
+  const late = () => text.then((t) => navigator.clipboard.writeText(t)).then(() => true, () => false);
+  if (typeof ClipboardItem === "undefined" || !navigator.clipboard?.write) return late();
+  const blob = text.then((t) => new Blob([t], { type: "text/plain" }));
+  return navigator.clipboard.write([new ClipboardItem({ "text/plain": blob })]).then(() => true, late);
+}
+
+/**
+ * A fresh invite link, copied to the clipboard: to watch, or also to suggest. Each one can be revoked on its own.
+ * Call it straight from the click (pass work that must finish first as `after`), so the copy is allowed.
+ * A refused copy doesn't fail it: `copied` says whether the link reached the clipboard.
+ */
+export async function copyInvite(threadId: string, roleCap: "viewer" | "collaborator" = "viewer", after?: Promise<unknown>) {
+  const pending = (async () => {
+    await after;
+    return api.shareInviteCreate(threadId, roleCap);
+  })();
+  const copied = copyWhenReady(pending.then((i) => i.link));
+  const invite = await pending;
+  return { invite, copied: await copied };
 }
 
 export function admit(threadId: string, userId: string, allow: boolean) {

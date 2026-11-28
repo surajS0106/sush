@@ -31,7 +31,9 @@ export interface Release {
 export const UNRELEASED_SUMMARY = "";
 
 /** Landed since the last release: the notes of the version main is building (`__APP_VERSION__`). */
-export const UNRELEASED: Change[] = [];
+export const UNRELEASED: Change[] = [
+  { kind: "new", text: "Start a session that's shared from the outset: the “+” next to Shared in the sidebar now starts a shared chat, Cowork in a folder, or a chat in a project, as well as joining one with a link." },
+];
 
 /** Released versions, newest first. */
 const RELEASED: Release[] = [

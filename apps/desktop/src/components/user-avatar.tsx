@@ -9,13 +9,30 @@ interface UserAvatarProps {
   name?: string | null;
   email?: string | null;
   className?: string;
+  /** Someone else's id: their initial sits on a color of their own instead of the accent. */
+  colorSeed?: string | null;
 }
 
-export function UserAvatar({ image, name, email, className }: UserAvatarProps) {
+// Mid-tone hues that hold white text in light and dark themes.
+const SEED_COLORS = ["#2563eb", "#0d9488", "#16a34a", "#ca8a04", "#ea580c", "#dc2626", "#9333ea", "#4f46e5", "#0891b2", "#65a30d", "#c026d3", "#475569"];
+
+function seedColor(seed: string): string {
+  let h = 0;
+  for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) | 0;
+  return SEED_COLORS[Math.abs(h) % SEED_COLORS.length];
+}
+
+export function UserAvatar({ image, name, email, className, colorSeed }: UserAvatarProps) {
   const avatar = builtinAvatar(image);
   const base = cn("relative flex shrink-0 items-center justify-center overflow-hidden rounded-full", className);
   if (avatar) return <AvatarSprite avatar={avatar} className={base} />;
   if (image) return <img src={image} alt="" draggable={false} className={cn(base, "object-cover")} />;
+  if (colorSeed)
+    return (
+      <span className={cn(base, "font-medium text-white")} style={{ background: seedColor(colorSeed) }} aria-hidden>
+        {(name?.trim() || email || "?").charAt(0).toUpperCase()}
+      </span>
+    );
   return (
     <span className={cn(base, "bg-brand font-medium text-brand-foreground")} aria-hidden>
       {(name?.trim() || email || "?").charAt(0).toUpperCase()}

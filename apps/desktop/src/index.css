@@ -522,6 +522,33 @@ html[data-resizing] * {
 .transcript-prose li > :is(ol, ul) { margin-top: 0.5em; }
 .transcript-prose li::marker { color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
 
+/* Inline code. Streamdown draws it at a fixed 14px with a solid muted box, so at
+   larger text sizes it sat oversized and heavy in the sentence, and its padding
+   pushed punctuation away ("( README.md )"). Size it to the text around it, as a
+   quiet tinted token with a hairline edge, and keep the box whole across a wrap. */
+.transcript-prose code[data-streamdown="inline-code"] {
+  font-size: 0.86em;
+  padding: 0.12em 0.36em;
+  border-radius: 0.375em;
+  background: color-mix(in oklab, var(--foreground) 6%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--foreground) 9%, transparent);
+  color: var(--foreground);
+  word-spacing: normal;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+/* Links: a thin, offset underline in a faint tint of the link color that fills
+   in on hover, instead of a heavy full-color rule under every URL. */
+.transcript-prose :is(a, [data-streamdown="link"]) {
+  text-decoration-line: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.22em;
+  text-decoration-color: color-mix(in oklab, currentColor 40%, transparent);
+  transition: text-decoration-color 150ms ease;
+}
+.transcript-prose :is(a, [data-streamdown="link"]):hover { text-decoration-color: currentColor; }
+
 /* GFM task lists ("- [ ] item"). Streamdown leaves remark's bare disabled
    <input type="checkbox">, which the webview draws as a grey native box next
    to the list bullet. Drop the bullet, hang the text off a drawn box the way

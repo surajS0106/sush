@@ -271,9 +271,9 @@ function Start({ threadId, ended, relayUrl }: { threadId: string; ended: string 
   const start = async () => {
     setBusy(true);
     try {
-      await startShare(threadId, e2e);
-      await copyInvite(threadId);
-      toast.success("Sharing. Invite link copied", { description: "Anyone who opens it waits until you let them in." });
+      const { copied } = await copyInvite(threadId, "viewer", startShare(threadId, e2e));
+      if (copied) toast.success("Sharing. Invite link copied", { description: "Anyone who opens it waits until you let them in." });
+      else toast.success("Sharing", { description: "Couldn’t copy the invite link. Use “Link to watch” to copy one." });
     } catch (e) {
       toast.error("Couldn’t start sharing", { description: errorMessage(e) });
     } finally {
@@ -388,10 +388,14 @@ function Sharing({ share }: { share: ShareView }) {
 
   const copy = async (roleCap: "viewer" | "collaborator") => {
     try {
-      await copyInvite(threadId, roleCap);
+      const { invite, copied } = await copyInvite(threadId, roleCap);
+      loadInvites();
+      if (!copied) {
+        toast.error("Couldn’t copy the link", { description: invite.link });
+        return;
+      }
       setCopied(roleCap);
       setTimeout(() => setCopied(null), 1500);
-      loadInvites();
     } catch (e) {
       toast.error("Couldn’t make a link", { description: errorMessage(e) });
     }
