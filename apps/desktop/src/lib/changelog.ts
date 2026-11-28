@@ -31,7 +31,14 @@ export interface Release {
 export const UNRELEASED_SUMMARY = "";
 
 /** Landed since the last release: the notes of the version main is building (`__APP_VERSION__`). */
-export const UNRELEASED: Change[] = [];
+export const UNRELEASED: Change[] = [
+  { kind: "new", text: "Sushi now strolls the whole length of the chat bar, and between replies gets up to its activities by itself: a coffee break, a book, a dance, a workout and more. You can also pick Sushi up and drag him wherever you like along it." },
+  { kind: "new", text: "In an incognito chat, Sushi turns into a little ghost floating over the chat bar." },
+  { kind: "fixed", text: "GPT models now show their cost on each reply and in Settings → Usage, and count toward your monthly budget." },
+  { kind: "new", text: "Shared sessions have a group chat that floats over the corner of the chat: send images, @mention people, add emoji, and mention @Sush to have the assistant answer in the chat, or pick “Send to the agent” to hand the question to the session instead (also a button under each of Sush’s answers). Edit or delete your messages, and ask Sush again." },
+  { kind: "fixed", text: "Running out of Ollama Cloud credits now shows the out-of-credits card, with a link to add credits and a way to switch models, instead of a raw error." },
+  { kind: "new", text: "When a provider runs out of credits, the chat says so plainly, with a link to add credits and a quick switch to another model." },
+];
 
 /** Released versions, newest first. */
 const RELEASED: Release[] = [

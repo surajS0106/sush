@@ -357,8 +357,9 @@ function Comments({ session, comments, members }: { session: Session; comments: 
           <div>
             <p className="small">
               <strong>{c.author.name}</strong> <span className="muted">{new Date(c.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>
+              {c.editedAt && !c.deleted && <span className="muted"> · edited</span>}
             </p>
-            <p className="text">{c.text}</p>
+            {c.deleted ? <p className="text muted">This message was deleted.</p> : <p className="text">{c.text}</p>}
           </div>
         </div>
       ))}

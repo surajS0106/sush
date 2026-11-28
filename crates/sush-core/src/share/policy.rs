@@ -313,12 +313,24 @@ pub fn authorize(ctx: &Ctx, intent: Intent) -> Result<Allowed, String> {
             Intent::Respond { child, call_id, decision, answer }
         }
         // The room's chat: everyone in the share talks there, viewers too.
-        Intent::Comment { text, message_id } => {
-            if text.trim().is_empty() || text.len() > MAX_COMMENT {
-                return Err("A comment is between 1 and 4,096 characters.".into());
+        Intent::Comment { text, message_id, images } => {
+            if text.trim().is_empty() && images.is_empty() {
+                return Err("The message is empty.".into());
             }
-            Intent::Comment { text, message_id }
+            if text.len() > MAX_COMMENT {
+                return Err("A comment is at most 4,096 characters.".into());
+            }
+            check_images(&images)?;
+            Intent::Comment { text, message_id, images }
         }
+        // That it's the sender's own message is checked against the room on the host (`share.rs`).
+        Intent::EditComment { id, text } => {
+            if text.trim().is_empty() || text.len() > MAX_COMMENT {
+                return Err("A message is between 1 and 4,096 characters.".into());
+            }
+            Intent::EditComment { id, text }
+        }
+        Intent::DeleteComment { id } => Intent::DeleteComment { id },
         // Who holds control now, and whether the request is still there, is
         // checked when the host applies the change (`control::apply`).
         Intent::RequestControl => {
@@ -375,6 +387,11 @@ fn check_message(text: &str, images: &[Image]) -> Result<(), String> {
     if text.len() > MAX_TEXT {
         return Err("That message is too long.".into());
     }
+    check_images(images)
+}
+
+/// Images within limits, of a type the transcript shows.
+fn check_images(images: &[Image]) -> Result<(), String> {
     if images.len() > MAX_IMAGES {
         return Err(format!("Attach at most {MAX_IMAGES} images."));
     }
@@ -650,13 +667,24 @@ mod tests {
     #[test]
     fn comments_need_a_member_and_a_limit() {
         let f = fixture(false);
-        let comment = |text: &str| Intent::Comment { text: text.into(), message_id: None };
+        let comment = |text: &str| Intent::Comment { text: text.into(), message_id: None, images: vec![] };
         assert!(check(&f, Some(Role::Collaborator), comment("looks good")).is_ok());
         assert!(check(&f, Some(Role::Viewer), comment("looks good")).is_ok());
         assert!(check(&f, None, comment("looks good")).is_err());
         assert!(check(&f, Some(Role::Owner), comment("looks good")).is_err());
         assert!(check(&f, Some(Role::Driver), comment("")).is_err());
         assert!(check(&f, Some(Role::Driver), comment(&"x".repeat(MAX_COMMENT + 1))).is_err());
+        let image = |media_type: &str, len: usize| Image { media_type: media_type.into(), data: "A".repeat(len), filename: None };
+        let picture = Intent::Comment { text: String::new(), message_id: None, images: vec![image("image/png", 100)] };
+        assert!(check(&f, Some(Role::Viewer), picture).is_ok());
+        let too_big = Intent::Comment { text: "see".into(), message_id: None, images: vec![image("image/png", MAX_IMAGE_BYTES * 2)] };
+        assert!(check(&f, Some(Role::Viewer), too_big).is_err());
+        let not_image = Intent::Comment { text: "see".into(), message_id: None, images: vec![image("application/pdf", 100)] };
+        assert!(check(&f, Some(Role::Viewer), not_image).is_err());
+        assert!(check(&f, Some(Role::Viewer), Intent::EditComment { id: "c".into(), text: "fixed".into() }).is_ok());
+        assert!(check(&f, Some(Role::Viewer), Intent::EditComment { id: "c".into(), text: " ".into() }).is_err());
+        assert!(check(&f, None, Intent::DeleteComment { id: "c".into() }).is_err());
+        assert!(check(&f, Some(Role::Owner), Intent::DeleteComment { id: "c".into() }).is_err());
     }
 
     #[test]

@@ -26,6 +26,7 @@ import {
   type RunFrame,
   type ShareAccount,
   type ShareDelegation,
+  type ShareImage,
   type ShareMember,
   type ShareRole,
   type ShareView,
@@ -236,6 +237,10 @@ export function useShare(threadId: string | undefined): ShareView | null {
   return useSyncExternalStore(shares.subscribe, () => (threadId ? (shares.get().get(threadId) ?? null) : null));
 }
 
+/** Every share, hosted and joined, and its changes: for code outside React (`lib/room-sush.ts`). */
+export const allShares = () => shares.get();
+export const onSharesChange = (listener: () => void) => shares.subscribe(listener);
+
 /** Shares joined here, newest last. */
 export function useJoinedShares(): ShareView[] {
   const all = useSyncExternalStore(shares.subscribe, shares.get);
@@ -307,10 +312,20 @@ export function dropSuggestion(share: ShareView, id: string) {
 }
 
 /** A remark beside the session, never sent to the model. */
-export function addComment(share: ShareView, text: string, messageId?: string) {
+/** Change the text of one of my room messages. */
+export function editComment(share: ShareView, id: string, text: string) {
+  return share.role === "owner" ? api.shareCommentEdit(share.threadId, id, text) : api.shareRequest(share.threadId, { kind: "edit-comment", id, text });
+}
+
+/** Delete a room message: my own, or (as the host) anyone's. */
+export function deleteComment(share: ShareView, id: string) {
+  return share.role === "owner" ? api.shareCommentDelete(share.threadId, id) : api.shareRequest(share.threadId, { kind: "delete-comment", id });
+}
+
+export function addComment(share: ShareView, text: string, messageId?: string, images: ShareImage[] = []) {
   return share.role === "owner"
-    ? api.shareComment(share.threadId, text, messageId)
-    : api.shareRequest(share.threadId, { kind: "comment", text, messageId: messageId ?? null });
+    ? api.shareComment(share.threadId, text, messageId, images)
+    : api.shareRequest(share.threadId, { kind: "comment", text, messageId: messageId ?? null, images });
 }
 
 // --- control ------------------------------------------------------------------------

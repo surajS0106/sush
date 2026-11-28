@@ -57,6 +57,7 @@ import { errorMessage, type ShareView } from "@/lib/tauri";
 import { useBackKey } from "@/lib/back";
 import { cn, focusComposer, isMobile, isPhone } from "@/lib/utils";
 import { startPriceAlerts } from "@/lib/price-alerts";
+import { startRoomSush } from "@/lib/room-sush";
 import { whenLeader } from "@/lib/windows";
 import { addWorkspace, getWorkspaces, openFile } from "@/lib/workspaces";
 
@@ -219,6 +220,8 @@ export default function App() {
     whenLeader(startDeepLinks);
     whenLeader(startScheduler);
     whenLeader(startPriceAlerts);
+    // `@Sush` in the room of a session shared from here.
+    whenLeader(startRoomSush);
     // Workflows triggered by CRM changes and the like (the leader acts on them).
     startWorkflowTriggers();
     // After an update, the notes for what changed (once, in one window).

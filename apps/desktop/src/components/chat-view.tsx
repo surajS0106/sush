@@ -5,6 +5,7 @@ import {
   CheckIcon,
   CopyIcon,
   CornerDownRightIcon,
+  CreditCardIcon,
   FolderKanbanIcon,
   GhostIcon,
   HistoryIcon,
@@ -39,6 +40,7 @@ import { PlanTray } from "@/components/plan-tray";
 import { BranchCard, BranchTray, latestBranchCall } from "@/components/branch-card";
 import { ArtifactPart, citationComponents, CitedSourceList } from "@/components/artifact-sources";
 import { CompactSushi } from "@/components/compact-sushi";
+import { OutOfCreditsCard } from "@/components/out-of-credits";
 import { CompactionDivider } from "@/components/compaction-divider";
 import { useCompacting } from "@/lib/compact";
 import { Composer, replyStage } from "@/components/composer";
@@ -55,6 +57,8 @@ import { DocCard, DocPanel } from "@/components/doc-panel";
 import { UsageHeatmap } from "@/components/usage-heatmap";
 import { CoworkPanel } from "@/components/workspace-panel";
 import { Mascot } from "@/components/mascot";
+import { RoomDock } from "@/components/share-activity";
+import { billingTarget, isOutOfCredits } from "@/lib/billing";
 import { SharedPanel } from "@/components/shared-files-panel";
 import { GuestComposer, WatchingBar } from "@/components/shared-sessions";
 import { SuggestionQueue } from "@/components/suggestion-queue";
@@ -335,8 +339,14 @@ export function ChatView({ conversation, catalog, hasProviders, onOpenSettings, 
 
   // Small local models (e.g. gemma3:1b on Ollama) reject any request that carries tools.
   const toolsUnsupported = !!error && isToolsUnsupported(error);
+  // The provider's account has run out of credits (or hit its spending limit).
+  const outOfCredits = !!error && !toolsUnsupported && isOutOfCredits(error);
+  const failedProvider = catalog.find((c) => c.provider.id === target?.providerId)?.provider;
+  const billing = outOfCredits ? billingTarget(failedProvider?.baseUrl, failedProvider?.name, error) : undefined;
   const [dismissedError, setDismissedError] = useState<string | undefined>();
+  const [pickingModel, setPickingModel] = useState(false);
   const retryWith = (t: ModelTarget) => {
+    setPickingModel(false);
     pickModel(t);
     clearError(id);
     regenerate(id);
@@ -380,6 +390,7 @@ export function ChatView({ conversation, catalog, hasProviders, onOpenSettings, 
         messages={messages}
         conversationId={id}
         workspaceId={workspaceId}
+        incognito={incognito}
       />
       {!workspaceId && isEngine(target?.providerId) && !isNotebookThread(id) && <EngineChatNotice providerId={target!.providerId} incognito={incognito} />}
     </div>
@@ -568,7 +579,20 @@ export function ChatView({ conversation, catalog, hasProviders, onOpenSettings, 
               <span>Packing up the conversation…</span>
             </div>
           )}
-          {error && (
+          {error && outOfCredits ? (
+            <OutOfCreditsCard
+              billing={billing}
+              error={error}
+              onPickModel={() => setPickingModel(true)}
+              onRetry={() => {
+                clearError(id);
+                regenerate(id);
+              }}
+            >
+              so this message couldn’t be answered. Top it up and try again, or switch to another model and your message
+              will be sent again.
+            </OutOfCreditsCard>
+          ) : error && (
             <Alert variant="destructive">
               <AlertTitle>{toolsUnsupported ? "This model can’t use tools" : "Request failed"}</AlertTitle>
               <AlertDescription className="break-words">
@@ -601,26 +625,51 @@ export function ChatView({ conversation, catalog, hasProviders, onOpenSettings, 
         <div className="relative z-10">{composer}</div>
       </div>
 
+      {/* The group chat of a shared session, over the bottom-right corner. */}
+      {share && <RoomDock share={share} catalog={catalog} />}
+
       <Dialog
-        open={toolsUnsupported && dismissedError !== error}
-        onOpenChange={(open) => !open && setDismissedError(error)}
+        open={(toolsUnsupported && dismissedError !== error) || (outOfCredits && pickingModel)}
+        onOpenChange={(open) => {
+          if (open) return;
+          setDismissedError(error);
+          setPickingModel(false);
+        }}
       >
         <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <WrenchIcon className="size-4 text-destructive" /> Switch to a model that supports tools
-            </DialogTitle>
-            <DialogDescription>
-              <span className="font-medium text-foreground">{target?.model ?? "This model"}</span> doesn’t support
-              tool calling, so it can’t run skills, memory or connectors. Pick another model and your message will be
-              sent again.
-            </DialogDescription>
-          </DialogHeader>
+          {outOfCredits ? (
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2">
+                <CreditCardIcon className="size-4 text-destructive" /> Switch to another model
+              </DialogTitle>
+              <DialogDescription>
+                <span className="font-medium text-foreground">{billing?.name ?? "This provider"}</span> has no
+                credits left. Pick a model from another provider and your message will be sent again.
+              </DialogDescription>
+            </DialogHeader>
+          ) : (
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2">
+                <WrenchIcon className="size-4 text-destructive" /> Switch to a model that supports tools
+              </DialogTitle>
+              <DialogDescription>
+                <span className="font-medium text-foreground">{target?.model ?? "This model"}</span> doesn’t support
+                tool calling, so it can’t run skills, memory or connectors. Pick another model and your message will be
+                sent again.
+              </DialogDescription>
+            </DialogHeader>
+          )}
           <div className="rounded-lg border p-1">
             <ModelPicker catalog={catalog} value={target} onChange={retryWith} />
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setDismissedError(error)}>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setDismissedError(error);
+                setPickingModel(false);
+              }}
+            >
               Not now
             </Button>
           </DialogFooter>

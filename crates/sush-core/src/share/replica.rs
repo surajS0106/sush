@@ -82,7 +82,7 @@ impl Replica {
             self.owner_away = owner_away;
             self.browser = browser;
             self.suggestions = suggestions;
-            self.comments = comments;
+            self.comments = comments.into_iter().map(localize_comment).collect();
             self.audit = audit;
             self.at = Some((epoch, seq));
             self.thread = Some(thread);
@@ -153,10 +153,7 @@ impl Replica {
                 Change::Queue
             }
             HostMsg::Comment { comment, .. } => {
-                self.comments.push(comment);
-                if self.comments.len() > MAX_COMMENTS {
-                    self.comments.remove(0);
-                }
+                Comment::upsert(&mut self.comments, localize_comment(comment), MAX_COMMENTS);
                 Change::Comment
             }
             HostMsg::Audit { entry, .. } => {
@@ -199,6 +196,10 @@ fn localize_message(message: &Value) -> Value {
     out
 }
 
+fn localize_comment(comment: Comment) -> Comment {
+    Comment { files: comment.files.iter().map(localize_part).collect(), ..comment }
+}
+
 fn localize_part(part: &Value) -> Value {
     let mut out = part.clone();
     if part.get("type").and_then(Value::as_str) == Some("file") {
@@ -235,7 +236,7 @@ mod tests {
         let author = Author { user_id: "u".into(), name: "Shruti".into(), image: None };
         let suggestion = Suggestion { id: "s".into(), author: author.clone(), text: "try tabs".into(), files: vec![], at: 1 };
         out.push(Event::Queue { suggestions: vec![suggestion.clone()] });
-        out.push(Event::Comment { comment: Comment { id: "c".into(), author, text: "nice".into(), message_id: None, at: 2 } });
+        out.push(Event::Comment { comment: Comment { id: "c".into(), author, text: "nice".into(), message_id: None, files: vec![], at: 2, edited_at: None, deleted: false } });
         let entry = audit::Entry { at: 3, actor_user_id: "u".into(), actor_name: "Shruti".into(), kind: audit::Kind::Suggested, detail: json!({}) };
         out.push(Event::Audit { entry: entry.clone() });
         let changes: Vec<Applied> = out.flush().into_iter().map(|m| guest.apply(m)).collect();
@@ -243,6 +244,26 @@ mod tests {
         assert_eq!(guest.suggestions, [suggestion]);
         assert_eq!(guest.comments[0].text, "nice");
         assert_eq!(guest.audit, [entry]);
+    }
+
+    #[test]
+    fn an_edited_or_deleted_comment_takes_its_place() {
+        let mut out = Outbox::new(1);
+        let mut guest = Replica::default();
+        guest.apply(snapshot(&out, vec![]));
+        let author = Author { user_id: "u".into(), name: "Shruti".into(), image: None };
+        let first = Comment { id: "c".into(), author: author.clone(), text: "nice".into(), message_id: None, files: vec![], at: 2, edited_at: None, deleted: false };
+        let second = Comment { id: "d".into(), text: "next".into(), at: 3, ..first.clone() };
+        out.push(Event::Comment { comment: first.clone() });
+        out.push(Event::Comment { comment: second });
+        out.push(Event::Comment { comment: Comment { text: "nicer".into(), edited_at: Some(4), ..first.clone() } });
+        out.push(Event::Comment { comment: Comment { id: "d".into(), text: String::new(), deleted: true, ..first } });
+        for m in out.flush() {
+            guest.apply(m);
+        }
+        assert_eq!(guest.comments.len(), 2);
+        assert_eq!((guest.comments[0].text.as_str(), guest.comments[0].edited_at), ("nicer", Some(4)));
+        assert!(guest.comments[1].deleted && guest.comments[1].text.is_empty());
     }
 
     /// The host's thread, as Rust applies the run's ops, and the guest's copy must end up the same.

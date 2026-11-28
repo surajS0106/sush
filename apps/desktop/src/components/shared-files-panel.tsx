@@ -1,6 +1,6 @@
 // The side panel of a session watched from another machine, like the Cowork
-// panel beside the owner's: the room (chat, people, activity), and for a
-// Cowork session the files it changed (and, if the host allows it, the rest
+// panel beside the owner's (the room's group chat floats over the chat, see
+// `share-activity.tsx`): for a Cowork session the files it changed (and, if the host allows it, the rest
 // of its folder, read-only), the folder's git graph, and the host's browser,
 // followed in this app's own. Every read is a request the host checks
 // (`share.rs`); secret files never come. Its left edge drags to resize.
@@ -11,7 +11,6 @@ import {
   FolderIcon,
   GitGraphIcon,
   GlobeIcon,
-  MessageSquareTextIcon,
   NotebookTextIcon,
   PanelRightCloseIcon,
   PanelRightOpenIcon,
@@ -20,7 +19,6 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { toast } from "sonner";
 
 import { GitGraph, type GitSource } from "@/components/git-graph-pane";
-import { RoomView } from "@/components/share-activity";
 import { SharedNotebookTab, useGuestNotebook } from "@/components/shared-notebook";
 import { LoadingState } from "@/components/ui/loading-state";
 import { ResizeHandle } from "@/components/ui/resize-handle";
@@ -34,9 +32,9 @@ import { api, errorMessage, type FileView, type ShareView, type WorkspaceEntry }
 import { BackCloses } from "@/lib/back";
 import { cn, isPhone } from "@/lib/utils";
 
-type Tab = "room" | "notebook" | "files" | "graph" | "browser";
+type Tab = "notebook" | "files" | "graph" | "browser";
 
-const panelTab = createStore<Tab>("sush.shared-panel-tab", "room");
+const panelTab = createStore<Tab>("sush.shared-panel-tab", "files");
 // On a phone it covers the chat, so it starts closed.
 const panelOpen = createStore<boolean>("sush.shared-panel-open", !isPhone());
 
@@ -56,7 +54,6 @@ export function SharedPanel({ share, changed }: { share: ShareView; changed: Set
     panelTab.set("notebook");
   }, [passage, notebook]);
   const tabs: { key: Tab; label: string; Icon: typeof FileIcon }[] = [
-    { key: "room", label: "Room", Icon: MessageSquareTextIcon },
     ...(notebook ? [{ key: "notebook" as const, label: "Binder", Icon: NotebookTextIcon }] : []),
     ...(cowork
       ? [
@@ -66,11 +63,13 @@ export function SharedPanel({ share, changed }: { share: ShareView; changed: Set
       : []),
     { key: "browser", label: "Browser", Icon: GlobeIcon },
   ];
-  const tab = tabs.some((t) => t.key === picked) ? picked : "room";
+  const tab = tabs.some((t) => t.key === picked) ? picked : tabs[0].key;
   const openFile = useCallback((p: string) => {
     setPath(p);
     panelTab.set("files");
   }, []);
+  // A plain chat with nothing in the host's browser has nothing for the panel to show.
+  if (tabs.length === 1 && !share.browser) return null;
   if (!open) {
     return (
       <div className="flex w-10 shrink-0 flex-col items-center border-l pt-2">
@@ -127,11 +126,6 @@ export function SharedPanel({ share, changed }: { share: ShareView; changed: Set
           <PanelRightCloseIcon className="size-4" />
         </button>
       </div>
-      {tab === "room" && (
-        <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border bg-background">
-          <RoomView share={share} className="flex-1" />
-        </section>
-      )}
       {tab === "notebook" && notebook && <SharedNotebookTab share={share} notebook={notebook} />}
       {tab === "files" && <FilesTab share={share} changed={changed} path={path} onPath={setPath} />}
       {tab === "graph" && <GraphTab share={share} changed={changed} onOpenFile={openFile} />}
@@ -181,7 +175,7 @@ function GraphTab({ share, changed, onOpenFile }: { share: ShareView; changed: S
       // The session's file changes are the closest sign that the history moved.
       version: changed,
       openFile: onOpenFile,
-      onClose: () => panelTab.set("room"),
+      onClose: () => panelTab.set("files"),
     }),
     [share.shareId, threadId, changed, onOpenFile],
   );

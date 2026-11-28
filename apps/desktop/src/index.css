@@ -339,6 +339,90 @@ html[data-resizing] * {
   .sushi-pack [data-pack] { animation: none !important; }
 }
 
+/* Sushi finding its wallet empty on the "out of credits" card (components/broke-sushi.tsx).
+   One 4s loop: shake the wallet, flap drops open, flies buzz out, a sweat drop, flap shuts.
+   Transforms are in sprite pixels; keyframe names stay in each shorthand (see above). */
+.sushi-broke [data-broke] { transform-box: fill-box; }
+.sushi-broke [data-broke="wallet"] { animation: broke-wallet 4s ease-in-out infinite both; }
+.sushi-broke [data-broke="flap-shut"] { animation: broke-flap-shut 4s linear infinite both; }
+.sushi-broke [data-broke="flap-open"] { animation: broke-flap-open 4s linear infinite both; }
+.sushi-broke [data-broke="sushi"] { animation: broke-sigh 4s ease-in-out infinite both; transform-origin: 50% 100%; }
+.sushi-broke [data-broke="drop"] { animation: broke-drop 4s ease-in infinite both; }
+.sushi-broke [data-broke="fly-a"] { animation: broke-fly-a 4s linear infinite both; }
+.sushi-broke [data-broke="fly-b"] { animation: broke-fly-b 4s linear infinite both; }
+.sushi-broke [data-broke="fly-c"] { animation: broke-fly-c 4s linear infinite both; }
+.sushi-broke [data-broke="wings"] { animation: broke-wings 0.16s steps(1) infinite both; }
+
+@keyframes broke-wallet {
+  0%, 6% { transform: translateX(0); }
+  9% { transform: translateX(-1px); }
+  12% { transform: translateX(1px); }
+  15% { transform: translateX(-1px); }
+  18%, 100% { transform: translateX(0); }
+}
+@keyframes broke-flap-shut {
+  0%, 21% { opacity: 1; }
+  22%, 91% { opacity: 0; }
+  92%, 100% { opacity: 1; }
+}
+@keyframes broke-flap-open {
+  0%, 21% { opacity: 0; }
+  22%, 91% { opacity: 1; }
+  92%, 100% { opacity: 0; }
+}
+@keyframes broke-sigh {
+  0%, 44% { transform: scale(1, 1); }
+  50% { transform: scale(1.05, 0.92); }
+  58%, 100% { transform: scale(1, 1); }
+}
+@keyframes broke-drop {
+  0%, 46% { transform: translateY(0); opacity: 0; }
+  50% { transform: translateY(0); opacity: 1; }
+  78% { transform: translateY(4px); opacity: 1; }
+  84%, 100% { transform: translateY(5px); opacity: 0; }
+}
+@keyframes broke-fly-a {
+  0%, 23% { transform: translate(0, 2px); opacity: 0; }
+  25% { transform: translate(0, 0); opacity: 1; }
+  33% { transform: translate(-2px, -4px); }
+  41% { transform: translate(0, -8px); }
+  49% { transform: translate(-4px, -11px); }
+  57% { transform: translate(-2px, -14px); }
+  65% { transform: translate(-7px, -17px); opacity: 1; }
+  70%, 100% { transform: translate(-9px, -19px); opacity: 0; }
+}
+@keyframes broke-fly-b {
+  0%, 28% { transform: translate(0, 2px); opacity: 0; }
+  30% { transform: translate(0, 0); opacity: 1; }
+  38% { transform: translate(3px, -3px); }
+  46% { transform: translate(1px, -7px); }
+  54% { transform: translate(5px, -10px); }
+  62% { transform: translate(4px, -14px); }
+  70% { transform: translate(8px, -16px); opacity: 1; }
+  75%, 100% { transform: translate(10px, -18px); opacity: 0; }
+}
+@keyframes broke-fly-c {
+  0%, 34% { transform: translate(0, 2px); opacity: 0; }
+  36% { transform: translate(0, 0); opacity: 1; }
+  44% { transform: translate(1px, -5px); }
+  52% { transform: translate(-1px, -9px); }
+  60% { transform: translate(2px, -13px); }
+  68% { transform: translate(0, -16px); opacity: 1; }
+  74%, 100% { transform: translate(1px, -18px); opacity: 0; }
+}
+@keyframes broke-wings {
+  0% { opacity: 1; }
+  50% { opacity: 0.25; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sushi-broke [data-broke] { animation: none !important; }
+  .sushi-broke [data-broke="flap-shut"] { opacity: 0; }
+  .sushi-broke [data-broke="fly-a"] { transform: translate(-3px, -7px); }
+  .sushi-broke [data-broke="fly-b"] { transform: translate(3px, -9px); }
+  .sushi-broke [data-broke="fly-c"] { transform: translate(0, -4px); }
+}
+
 /* ImageTV (components/image-tv.tsx): the set clicks on as a bright line that
    opens into the picture; the glass has scanlines, a curved vignette and a
    faint flicker; the power light pulses. */

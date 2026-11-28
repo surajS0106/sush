@@ -157,8 +157,36 @@ pub struct Comment {
     /// The message it's about, if any.
     #[serde(default)]
     pub message_id: Option<String>,
+    /// Image attachments, as `file` parts with blob URLs the host stored.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<Value>,
     pub at: i64,
+    /// When its author last changed its text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edited_at: Option<i64>,
+    /// Taken back by its author (or removed by the host): text and files are gone, the place stays.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub deleted: bool,
 }
+
+impl Comment {
+    /// Apply a comment message to a room's list: a new one joins the end, one already there
+    /// (an edit or a deletion) takes its place. Keeps the latest `max`.
+    pub fn upsert(comments: &mut Vec<Comment>, comment: Comment, max: usize) {
+        if let Some(c) = comments.iter_mut().find(|c| c.id == comment.id) {
+            *c = comment;
+            return;
+        }
+        comments.push(comment);
+        if comments.len() > max {
+            comments.remove(0);
+        }
+    }
+}
+
+/// Who a room message is from when the host's app answers an `@Sush` mention.
+/// Relay user ids never take this form, and guests can't post as it.
+pub const SUSH_AUTHOR_ID: &str = "sush:app";
 
 /// Who's in a share and what they've said, as it stands.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -402,10 +430,17 @@ pub enum Intent {
         answer: Option<Value>,
     },
     Comment {
+        #[serde(default)]
         text: String,
         #[serde(default)]
         message_id: Option<String>,
+        #[serde(default)]
+        images: Vec<Image>,
     },
+    /// Change the text of one of your own room messages.
+    EditComment { id: String, text: String },
+    /// Take back one of your own room messages.
+    DeleteComment { id: String },
     /// Ask the driver (or the owner) for control.
     RequestControl,
     /// The driver lets someone who asked drive.
@@ -507,7 +542,9 @@ mod tests {
             ),
             (json!({ "kind": "suggestion-accept", "id": "s" }), Intent::SuggestionAccept { id: "s".into(), text: None }),
             (json!({ "kind": "send-now" }), Intent::SendNow),
-            (json!({ "kind": "comment", "text": "nice" }), Intent::Comment { text: "nice".into(), message_id: None }),
+            (json!({ "kind": "comment", "text": "nice" }), Intent::Comment { text: "nice".into(), message_id: None, images: vec![] }),
+            (json!({ "kind": "edit-comment", "id": "c", "text": "fixed" }), Intent::EditComment { id: "c".into(), text: "fixed".into() }),
+            (json!({ "kind": "delete-comment", "id": "c" }), Intent::DeleteComment { id: "c".into() }),
             (json!({ "kind": "request-control" }), Intent::RequestControl),
             (json!({ "kind": "pass-control", "userId": "u" }), Intent::PassControl { user_id: "u".into() }),
             (json!({ "kind": "accept-control", "userId": "u" }), Intent::AcceptControl { user_id: "u".into() }),

@@ -50,11 +50,32 @@ const PRICES = ([
   ["grok-4.5", { input: 2, output: 6, cached: 0.3, long: { input: 4, output: 12, cached: 0.6 } }],
   ["grok-4.3", { input: 1.25, output: 2.5, cached: 0.2, long: { input: 2.5, output: 5, cached: 0.4 } }],
   ["grok-4.20", { input: 1.25, output: 2.5, cached: 0.2, long: { input: 2.5, output: 5, cached: 0.4 } }],
+  // OpenAI (standard tier, Nov 2026). OpenAI bills prompts over 272K at higher rates,
+  // but replies only count long-context usage from 200K, so those aren't applied here.
+  ["gpt-6-astra", { input: 10, output: 50, cached: 1 }],
+  ["gpt-6.1-sol", { input: 2, output: 10, cached: 0.1 }],
+  ["gpt-6-sol", { input: 2, output: 10, cached: 0.2 }],
+  ["gpt-6.1-terra", { input: 1, output: 5, cached: 0.05 }],
+  ["gpt-6-terra", { input: 1, output: 5, cached: 0.05 }],
+  ["gpt-6-luna", { input: 0.1, output: 0.5, cached: 0.01 }],
+  ["gpt-5.6-sol", { input: 5, output: 30, cached: 0.5 }],
+  ["gpt-5.6-terra", { input: 2, output: 12, cached: 0.2 }],
+  ["gpt-5.6-luna", { input: 0.2, output: 1.2, cached: 0.02 }],
+  ["gpt-5.5", { input: 5, output: 30, cached: 0.5 }],
+  ["gpt-5.4-mini", { input: 0.75, output: 4.5, cached: 0.075 }],
+  ["gpt-5.4-nano", { input: 0.2, output: 1.25, cached: 0.02 }],
+  ["gpt-5.4", { input: 2.5, output: 15, cached: 0.25 }],
+  ["gpt-5.3-codex", { input: 1.75, output: 14, cached: 0.175 }],
+  ["gpt-5.2", { input: 1.75, output: 14, cached: 0.175 }],
+  ["gpt-5.1", { input: 1.25, output: 10, cached: 0.125 }],
+  ["gpt-5-mini", { input: 0.25, output: 2, cached: 0.025 }],
+  ["gpt-5-nano", { input: 0.05, output: 0.4, cached: 0.005 }],
+  ["gpt-5", { input: 1.25, output: 10, cached: 0.125 }],
 ] satisfies [string, Price][]).sort((a, b) => b[0].length - a[0].length);
 
-/** Strips router/cloud prefixes: "anthropic/claude-…", "anthropic.claude-…", "x-ai/grok-…", "xai.grok-…". */
+/** Strips router/cloud prefixes: "anthropic/claude-…", "anthropic.claude-…", "x-ai/grok-…", "xai.grok-…", "openai/gpt-…". */
 function normalize(model: string) {
-  return model.toLowerCase().replace(/^.*[/]/, "").replace(/^(anthropic|xai)\./, "");
+  return model.toLowerCase().replace(/^.*[/]/, "").replace(/^(anthropic|xai|openai)\./, "");
 }
 
 export function priceFor(model: string): Price | undefined {

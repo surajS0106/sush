@@ -95,6 +95,8 @@ interface ComposerProps {
   /** For the strip under the composer: the session and the folder it works in. */
   conversationId?: string;
   workspaceId?: string;
+  /** An incognito chat: Sushi haunts the composer as a ghost while idle. */
+  incognito?: boolean;
 }
 
 export function Composer({
@@ -109,6 +111,7 @@ export function Composer({
   messages,
   conversationId,
   workspaceId,
+  incognito,
 }: ComposerProps) {
   const { attachments, textInput } = usePromptInputController();
   const reduceMotion = useReducedMotion();
@@ -234,7 +237,7 @@ export function Composer({
         transition={{ duration: 10, repeat: Infinity, ease: "easeInOut" }}
       />
       <div className="relative">
-        {!slash.open && !mention.open && <Mascot busy={busy} stage={busy ? replyStage(status, messages) : undefined} draft={textInput.value} className="absolute right-10 bottom-[calc(100%+var(--tray-lift,0px))] z-10 -mb-px transition-[bottom] duration-300 ease-out" />}
+        {!slash.open && !mention.open && <Mascot busy={busy} act={incognito ? "ghost" : undefined} stage={busy ? replyStage(status, messages) : undefined} draft={textInput.value} className="absolute right-10 bottom-[calc(100%+var(--tray-lift,0px))] z-10 -mb-px transition-[bottom] duration-300 ease-out" />}
         <PromptInput
           onSubmit={submit}
           multiple

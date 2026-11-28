@@ -158,6 +158,8 @@ pub fn run() {
             share::share_suggestion_accept,
             share::share_suggestion_drop,
             share::share_comment,
+            share::share_comment_edit,
+            share::share_comment_delete,
             share::share_config_result,
             share::share_end,
             share::share_join,

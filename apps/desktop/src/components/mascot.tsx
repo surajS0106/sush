@@ -1,8 +1,9 @@
 // Sushi, Sush's mascot: a pixel-art nigiri (salmon on rice, a teal nori band)
 // who stands on the composer, or any built-in avatar picked in Settings →
 // Sushi. Its eyes follow the pointer (and drop to the input while you type),
-// it breathes, blinks, wanders along the composer's edge now and then, and
-// falls asleep when the app is left alone. While a run is going it slides on a
+// it breathes, blinks, strolls anywhere along the composer's edge now and then
+// (sometimes in its suit with a briefcase), takes up one of its activities by
+// itself when left idle for a while (below), and falls asleep when the app is left alone. While a run is going it slides on a
 // pair of glasses, and acts out the stage the reply is at: thinking (eyes up,
 // head rocking, a thought bubble), using tools (a laptop, typing away, the
 // screen lighting its face) and writing the answer (typing faster, a glint
@@ -12,14 +13,16 @@
 // them leaves it dizzy: it reels, eyes rolling, falls flat on its back with a
 // "whoa" and a thud (`lib/sfx.ts`) and lies there seeing stars to birdsong,
 // then springs back up. Switching characters
-// pops the new one in with a puff of sparkles. Between replies it can also act
+// pops the new one in with a puff of sparkles. It can be picked up and
+// dragged along the composer: it dangles, legs kicking, and lands with a
+// squash. Between replies it can also act
 // out an activity on request (`act`, from Settings → Sushi): a coffee break (a
 // machine beside it fills a mug, then it sips), reading a book in its glasses,
 // dancing with music notes, a nap, a workout with a dumbbell, juggling,
 // meditating in a floating glow, or a handheld game. Purely decorative.
 
 import { AnimatePresence, motion, MotionConfig, MotionConfigContext, useAnimationControls, useInView, usePageInView, useReducedMotion, type TargetAndTransition } from "motion/react";
-import { useContext, useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 
 import { AVATARS, avatarPalette, type AvatarDef } from "@/lib/avatars";
 import { DEFAULT_MASCOT, mascotSounds, useMascot } from "@/lib/mascot";
@@ -241,9 +244,38 @@ const NOTEBOOK_RUNS = runs(NOTEBOOK);
 const BRIEFCASE_RUNS = runs(BRIEFCASE, { ...COLORS, g: "#f6c945" });
 const LAMP_RUNS = runs(LAMP);
 
-/** How far left of its spot it may wander, in CSS px, and how fast it walks. */
+/** How far left of its spot it may wander when the composer's width can't be read, in CSS px, and how fast it walks. */
 const WANDER = 72;
-const WALK_SPEED = 28;
+const WALK_SPEED = 40;
+/** Kept clear between it and the composer's left edge, in CSS px. */
+const EDGE = 16;
+/** What it gets up to by itself between replies, when nothing is asked of it. */
+const IDLE_ACTS: MascotAct[] = ["coffee", "read", "dance", "workout", "juggle", "meditate", "game", "whiteboard", "notebook", "ghost", "friends", "study"];
+/** Room an activity's props (a machine, a board, friends, a desk lamp) need to the right of the character, in CSS px. */
+function roomRight(act: MascotAct): number {
+  const u = SUSHI.px;
+  switch (act) {
+    case "coffee":
+      return MACHINE[0].length * u + 4;
+    case "whiteboard":
+      return WHITEBOARD[0].length * u + 4;
+    case "study":
+      return (LAMP_W + 2) * u;
+    case "friends":
+      return 130;
+    default:
+      return 0;
+  }
+}
+/** How far it may go left of its spot, and how much room is to the right of it there, from its layout box. */
+function roomOf(el: HTMLElement | null): { left: number; right: number } {
+  const parent = el?.offsetParent as HTMLElement | null;
+  if (!el || !parent) return { left: WANDER, right: 0 };
+  return {
+    left: Math.max(0, el.offsetLeft - EDGE),
+    right: Math.max(0, parent.clientWidth - el.offsetLeft - el.offsetWidth),
+  };
+}
 const SLEEP_AFTER = 60_000;
 /** This many clicks within DIZZY_WINDOW ms make it dizzy. */
 const DIZZY_CLICKS = 8;
@@ -683,7 +715,9 @@ function MascotBody({
   const glasses = glassesOf(character);
   const mood: Mood = busy ? (stage ?? "tools") : "idle";
   const laptopOut = mood === "tools" || mood === "writing";
-  const activity = busy ? null : (act ?? null);
+  // An activity it took up by itself (`IDLE_ACTS`), when none is asked of it.
+  const [idleAct, setIdleAct] = useState<MascotAct | null>(null);
+  const activity = busy ? null : (act ?? idleAct ?? null);
   const dancing = activity === "dance";
   const rootRef = useRef<HTMLDivElement>(null);
   // Off screen (a Home tile scrolled away) or in the background, Sushi holds still: its loops
@@ -702,6 +736,14 @@ function MascotBody({
   const [frame, setFrame] = useState(0);
   const [glance, setGlance] = useState(false);
   const [x, setX] = useState(0);
+  const xRef = useRef(x);
+  xRef.current = x;
+  // Picked up and dragged along the composer.
+  const [dragging, setDragging] = useState(false);
+  // Bumped when it lands mid-reply, so the reply's act starts over.
+  const [drops, setDrops] = useState(0);
+  const drag = useRef<{ id: number; startX: number; fromX: number; moved: boolean } | null>(null);
+  const droppedAt = useRef(0);
   const [walking, setWalking] = useState(false);
   const [hearts, setHearts] = useState<number[]>([]);
   const [sparks, setSparks] = useState(entrance && !reduceMotion);
@@ -800,6 +842,7 @@ function MascotBody({
   useEffect(() => {
     if (!draft) return setTyping(false);
     setTyping(true);
+    setIdleAct(null);
     const t = setTimeout(() => setTyping(false), 1000);
     return () => clearTimeout(t);
   }, [draft]);
@@ -811,7 +854,10 @@ function MascotBody({
   useEffect(() => {
     const from = prevMood.current;
     prevMood.current = mood;
-    if (busy) setSleeping(false);
+    if (busy) {
+      setSleeping(false);
+      setIdleAct(null);
+    }
     if (reduceMotion) return;
     const settle = { x: 0, y: 0, scaleX: 1, scaleY: 1, rotate: 0, rotateX: 0 };
     if (mood === "idle") {
@@ -859,7 +905,7 @@ function MascotBody({
             },
       );
     });
-  }, [mood, busy, laptopOut, reduceMotion, hopControls, entrance]);
+  }, [mood, busy, laptopOut, reduceMotion, hopControls, entrance, drops]);
 
   // While thinking, the eyes drift up to one side, then the other; while
   // reading, they run along the lines the same way.
@@ -1005,13 +1051,15 @@ function MascotBody({
   const gaming = activity === "game";
   const ghost = activity === "ghost";
   const commuting = activity === "suit";
-  const moving = walking || laptopOut || dancing || gaming || ghost || commuting || dizzy !== null;
+  const moving = walking || dragging || laptopOut || dancing || gaming || ghost || commuting || dizzy !== null;
   const frameMs =
     dizzy === "reeling"
       ? 80
       : dizzy === "down"
         ? 130
-        : walking || commuting
+        : dragging
+          ? 110
+          : walking || commuting
           ? 150
           : dancing
             ? 250
@@ -1028,20 +1076,51 @@ function MascotBody({
     return () => clearInterval(id);
   }, [moving, frameMs, reduceMotion]);
 
-  // Every so often, stroll somewhere along the composer's edge (or back home).
+  // Every so often, stroll somewhere along the composer's edge (or back home),
+  // now and then dressed for work; or settle into an activity where it stands,
+  // one whose props fit in the room to its right.
   useEffect(() => {
-    if (reduceMotion || still || walking || busy || activity || sleeping || dizzy) return;
+    if (reduceMotion || still || walking || dragging || busy || activity || sleeping || dizzy) return;
     const t = setTimeout(
       () => {
-        let target = x !== 0 && Math.random() < 0.6 ? 0 : -Math.round(Math.random() * WANDER);
-        if (Math.abs(target - x) < 12) target = x === 0 ? -WANDER / 2 : 0;
+        const room = roomOf(rootRef.current);
+        if (Math.random() < 0.45) {
+          const fits = IDLE_ACTS.filter((a) => roomRight(a) <= room.right - x);
+          if (fits.length) return setIdleAct(fits[Math.floor(Math.random() * fits.length)]);
+        }
+        const reach = Math.max(0, room.left);
+        let target = x !== 0 && Math.random() < 0.35 ? 0 : -Math.round(Math.random() * reach);
+        if (Math.abs(target - x) < 24) target = x === 0 ? -Math.round(reach / 2) : 0;
+        if (target === x) return;
+        if (Math.abs(target - x) > 160 && Math.random() < 0.25) setIdleAct("suit");
         setWalking(true);
         setX(target);
       },
       9000 + Math.random() * 12000,
     );
     return () => clearTimeout(t);
-  }, [reduceMotion, still, walking, busy, activity, sleeping, dizzy, x]);
+  }, [reduceMotion, still, walking, dragging, busy, activity, sleeping, dizzy, x]);
+
+  // An activity taken up by itself lasts a little while (the suit, until the walk ends).
+  useEffect(() => {
+    if (!idleAct || idleAct === "suit") return;
+    const t = setTimeout(() => setIdleAct(null), 14_000 + Math.random() * 12_000);
+    return () => clearTimeout(t);
+  }, [idleAct]);
+
+  // If the composer narrows while it's off to the left, walk back inside it.
+  useEffect(() => {
+    const parent = rootRef.current?.offsetParent;
+    if (still || !parent) return;
+    const ro = new ResizeObserver(() => {
+      const { left } = roomOf(rootRef.current);
+      if (xRef.current >= -left) return;
+      setWalking(true);
+      setX(-left);
+    });
+    ro.observe(parent);
+    return () => ro.disconnect();
+  }, [still]);
 
   const [walkFrom, setWalkFrom] = useState(0);
   useEffect(() => {
@@ -1108,8 +1187,65 @@ function MascotBody({
     }
   };
 
+  // Dragging: a press that moves a few pixels picks it up (it dangles, legs
+  // kicking, looking down); it follows the pointer along the composer and
+  // lands with a squash where it's let go. The click that ends a drag is ignored.
+  const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (still || dizzyRef.current || e.button !== 0) return;
+    drag.current = { id: e.pointerId, startX: e.clientX, fromX: xRef.current, moved: false };
+  };
+  const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const d = drag.current;
+    if (!d || d.id !== e.pointerId) return;
+    const dx = e.clientX - d.startX;
+    if (!d.moved) {
+      if (Math.abs(dx) < 4) return;
+      d.moved = true;
+      e.currentTarget.setPointerCapture(e.pointerId);
+      setDragging(true);
+      setWalking(false);
+      setSleeping(false);
+      setIdleAct(null);
+      if (!reduceMotion)
+        void hopControls.start({
+          y: -8,
+          scaleX: 0.94,
+          scaleY: 1.08,
+          rotateX: 0,
+          rotate: [-6, 6],
+          transition: { duration: 0.15, ease: "easeOut", rotate: { duration: 0.5, repeat: Infinity, repeatType: "mirror", ease: "easeInOut" } },
+        });
+    }
+    const room = roomOf(rootRef.current);
+    setX(Math.round(Math.min(Math.max(d.fromX + dx, -room.left), Math.max(0, room.right - 8))));
+  };
+  const onPointerUp = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const d = drag.current;
+    if (!d || d.id !== e.pointerId) return;
+    drag.current = null;
+    if (!d.moved) return;
+    droppedAt.current = Date.now();
+    lastActivity.current = Date.now();
+    setDragging(false);
+    void hopControls
+      .start(
+        reduceMotion
+          ? { y: 0, scaleX: 1, scaleY: 1, rotate: 0, transition: { duration: 0 } }
+          : {
+              y: [-8, 0, -3, 0],
+              scaleX: [0.94, 1.18, 0.97, 1],
+              scaleY: [1.08, 0.82, 1.04, 1],
+              rotate: 0,
+              transition: { duration: 0.45, times: [0, 0.4, 0.7, 1], ease: "easeOut" },
+            },
+      )
+      .then(() => {
+        if (busyRef.current) setDrops((n) => n + 1);
+      });
+  };
+
   const onClick = () => {
-    if (reduceMotion || dizzyRef.current) return;
+    if (reduceMotion || dizzyRef.current || Date.now() - droppedAt.current < 300) return;
     const now = Date.now();
     clicks.current = [...clicks.current.filter((t) => now - t < 900), now];
     pokes.current = [...pokes.current.filter((t) => now - t < DIZZY_WINDOW), now];
@@ -1144,6 +1280,8 @@ function MascotBody({
   const closed = !dizzy && (asleep || blink || sip || dancing || activity === "meditate" || (activity === "workout" && lift));
   const look: Look = dizzy
     ? EYE_ROLL[frame % EYE_ROLL.length]
+    : dragging
+    ? { x: 0, y: 1 }
     : asleep
     ? { x: 0, y: 1 }
     : coffee === "brew"
@@ -1187,10 +1325,17 @@ function MascotBody({
       aria-hidden
       title="Sushi"
       animate={{ x }}
-      transition={{ duration: Math.max(0.3, Math.abs(x - walkFrom) / WALK_SPEED), ease: "linear" }}
-      onAnimationComplete={() => setWalking(false)}
+      transition={dragging ? { duration: 0 } : { duration: Math.max(0.3, Math.abs(x - walkFrom) / WALK_SPEED), ease: "linear" }}
+      onAnimationComplete={() => {
+        setWalking(false);
+        setIdleAct((a) => (a === "suit" ? null : a));
+      }}
       onClick={onClick}
-      className={cn("relative cursor-pointer select-none", className)}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={onPointerUp}
+      className={cn("relative select-none", still ? "cursor-pointer" : "cursor-grab touch-none", dragging && "cursor-grabbing", className)}
     >
       {hearts.map((id) => (
         <motion.div
@@ -1610,7 +1755,7 @@ function MascotBody({
             )}
           </AnimatePresence>
           {activity === "suit" && <Pixels runs={suitOf(character)} />}
-          {ghost ? <Pixels runs={ghostHem(character, frame)} /> : <Pixels runs={legs[walking || dancing || commuting ? frame % legs.length : 0]} />}
+          {ghost ? <Pixels runs={ghostHem(character, frame)} /> : <Pixels runs={legs[walking || dragging || dancing || commuting ? frame % legs.length : 0]} />}
           <AnimatePresence>
             {coffee === "drink" && (
               // The mug in both hands under the face, steaming; a sip lifts and tips it.

@@ -31,6 +31,9 @@ export interface Comment {
   text: string;
   messageId?: string | null;
   at: number;
+  editedAt?: number | null;
+  /** Taken back by its author or the host: the text is gone. */
+  deleted?: boolean;
 }
 
 export interface Part {
@@ -315,7 +318,13 @@ export class Session {
         this.set({ thread: msg.thread as ThreadInfo });
         return;
       case "comment":
-        this.set({ comments: [...this.view.comments, msg.comment as Comment].slice(-MAX_COMMENTS) });
+        {
+          // An edit or a deletion arrives as the same comment again, to take its place.
+          const comment = msg.comment as Comment;
+          const known = this.view.comments.some((c) => c.id === comment.id);
+          const comments = known ? this.view.comments.map((c) => (c.id === comment.id ? comment : c)) : [...this.view.comments, comment];
+          this.set({ comments: comments.slice(-MAX_COMMENTS) });
+        }
         return;
     }
   }

@@ -1558,6 +1558,8 @@ fn intent_kind(intent: &Intent) -> &'static str {
         Intent::Resume => "resume",
         Intent::Respond { .. } => "respond",
         Intent::Comment { .. } => "comment",
+        Intent::EditComment { .. } => "edit-comment",
+        Intent::DeleteComment { .. } => "delete-comment",
         Intent::RequestControl => "request-control",
         Intent::AcceptControl { .. } => "accept-control",
         Intent::DeclineControl { .. } => "decline-control",
@@ -1570,10 +1572,17 @@ fn intent_kind(intent: &Intent) -> &'static str {
 /// Check a guest's request against their role and what the session shows, then carry it out.
 async fn handle_intent(app: &AppHandle, share: &HostShare, from: &Peer, intent: Intent) -> Result<Value, String> {
     let state = app.state::<AppState>();
-    let (member, policy_now, suggestions, running) = {
+    let (member, policy_now, suggestions, running, comment_blobs) = {
         let i = share.inner.lock().unwrap();
         let suggestions: HashSet<String> = i.suggestions.iter().map(|s| s.id.clone()).collect();
-        (i.members.get(&from.user_id).cloned(), i.policy.clone(), suggestions, i.running.clone())
+        // The room's images are anyone's to fetch, like the thread's.
+        let comment_blobs: HashSet<String> = i
+            .comments
+            .iter()
+            .flat_map(|c| c.files.iter())
+            .filter_map(|p| p.get("url").and_then(Value::as_str).and_then(sush_core::store::blob_sha).map(str::to_owned))
+            .collect();
+        (i.members.get(&from.user_id).cloned(), i.policy.clone(), suggestions, i.running.clone(), comment_blobs)
     };
     let store = state.store.clone();
     let id = share.thread_id.clone();
@@ -1609,7 +1618,8 @@ async fn handle_intent(app: &AppHandle, share: &HostShare, from: &Peer, intent: 
     }
     let all: Vec<Value> = threads.iter().flat_map(|(_, m, _)| m.iter().cloned()).collect();
     let touched = outbox::touched_paths(&all);
-    let blobs = outbox::blob_shas(&all);
+    let mut blobs = outbox::blob_shas(&all);
+    blobs.extend(comment_blobs);
     let turn_ids: HashSet<String> = turns.iter().map(|t| t.turn_id.clone()).collect();
     // Calls waiting for an answer (not ones already running), with who may give it.
     let sandbox = state.sandbox.status().await;
@@ -1769,7 +1779,18 @@ async fn handle_intent(app: &AppHandle, share: &HostShare, from: &Peer, intent: 
             let class = waiting.get(&(child.clone(), call_id.clone())).copied().unwrap_or(ApprovalClass::OwnerOnly);
             respond(app, share, &author, child, call_id, class, decision, answer).await
         }
-        Intent::Comment { text, message_id } => Ok(comment(app, share, &author, &text, message_id)),
+        Intent::Comment { text, message_id, images } => {
+            let files = store_images(app, images).await?;
+            Ok(comment(app, share, &author, &text, message_id, files))
+        }
+        Intent::EditComment { id, text } => {
+            change_comment(app, share, &author, &id, CommentChange::Edit(text), false)?;
+            Ok(Value::Null)
+        }
+        Intent::DeleteComment { id } => {
+            change_comment(app, share, &author, &id, CommentChange::Delete, false)?;
+            Ok(Value::Null)
+        }
         Intent::RequestControl => control_intent(app, share, &author, control::Change::Request),
         Intent::AcceptControl { user_id } => control_intent(app, share, &author, control::Change::Accept { user_id }),
         Intent::DeclineControl { user_id } => control_intent(app, share, &author, control::Change::Decline { user_id }),
@@ -2023,8 +2044,17 @@ async fn respond(
 }
 
 /// A remark beside the session, for everyone in it. Never sent to the model.
-fn comment(app: &AppHandle, share: &HostShare, author: &Author, text: &str, message_id: Option<String>) -> Value {
-    let comment = Comment { id: new_id(), author: author.clone(), text: text.trim().to_string(), message_id, at: now_ms() };
+fn comment(app: &AppHandle, share: &HostShare, author: &Author, text: &str, message_id: Option<String>, files: Vec<Value>) -> Value {
+    let comment = Comment {
+        id: new_id(),
+        author: author.clone(),
+        text: text.trim().to_string(),
+        message_id,
+        files,
+        at: now_ms(),
+        edited_at: None,
+        deleted: false,
+    };
     share.append(
         |i| {
             i.comments.push(comment.clone());
@@ -2037,6 +2067,68 @@ fn comment(app: &AppHandle, share: &HostShare, author: &Author, text: &str, mess
     let detail = json!({ "commentId": comment.id, "text": comment.text, "messageId": comment.message_id });
     share.record(app, author, Kind::Commented, detail);
     json!({ "commentId": comment.id })
+}
+
+/// What happens to a room message already sent.
+enum CommentChange {
+    Edit(String),
+    Delete,
+}
+
+/// Change a room message: its author edits or takes it back; the owner (`moderator`) may also
+/// remove anyone's, Sush's answers included. Everyone gets it as the same message, by id, in its place.
+fn change_comment(app: &AppHandle, share: &HostShare, by: &Author, id: &str, change: CommentChange, moderator: bool) -> Result<(), String> {
+    let updated = {
+        let i = share.inner.lock().unwrap();
+        let c = i.comments.iter().find(|c| c.id == id && !c.deleted).ok_or("That message is gone.")?;
+        let own = c.author.user_id == by.user_id;
+        let mut c = c.clone();
+        match change {
+            CommentChange::Edit(text) => {
+                if !own {
+                    return Err("You can only edit your own messages.".into());
+                }
+                c.text = text.trim().to_string();
+                c.edited_at = Some(now_ms());
+            }
+            CommentChange::Delete => {
+                if !own && !moderator {
+                    return Err("You can only delete your own messages.".into());
+                }
+                c.text = String::new();
+                c.files = Vec::new();
+                c.deleted = true;
+            }
+        }
+        c
+    };
+    share.append(
+        |i| {
+            if let Some(c) = i.comments.iter_mut().find(|c| c.id == updated.id) {
+                *c = updated.clone();
+            }
+        },
+        Event::Comment { comment: updated.clone() },
+    );
+    emit_view(app, share.view());
+    Ok(())
+}
+
+/// The owner edits one of their room messages.
+#[tauri::command]
+pub fn share_comment_edit(app: AppHandle, state: State<'_, AppState>, thread_id: String, comment_id: String, text: String) -> AppResult<()> {
+    let share = state.runs.shares.host(&thread_id)?;
+    if text.trim().is_empty() || text.len() > policy::MAX_COMMENT {
+        return Err(AppError::Invalid("A message is between 1 and 4,096 characters.".into()));
+    }
+    change_comment(&app, &share, &share.owner, &comment_id, CommentChange::Edit(text), true).map_err(AppError::Invalid)
+}
+
+/// The owner deletes a room message: their own, anyone's, or one of Sush's answers.
+#[tauri::command]
+pub fn share_comment_delete(app: AppHandle, state: State<'_, AppState>, thread_id: String, comment_id: String) -> AppResult<()> {
+    let share = state.runs.shares.host(&thread_id)?;
+    change_comment(&app, &share, &share.owner, &comment_id, CommentChange::Delete, true).map_err(AppError::Invalid)
 }
 
 #[derive(Serialize)]
@@ -2313,12 +2405,31 @@ pub fn share_suggestion_drop(app: AppHandle, state: State<'_, AppState>, thread_
 
 /// The owner's comment on their shared session.
 #[tauri::command]
-pub fn share_comment(app: AppHandle, state: State<'_, AppState>, thread_id: String, text: String, message_id: Option<String>) -> AppResult<()> {
+pub async fn share_comment(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    thread_id: String,
+    text: String,
+    message_id: Option<String>,
+    images: Option<Vec<Image>>,
+    as_sush: Option<bool>,
+) -> AppResult<()> {
     let share = state.runs.shares.host(&thread_id)?;
-    if text.trim().is_empty() || text.len() > policy::MAX_COMMENT {
-        return Err(AppError::Invalid("A comment is between 1 and 4,096 characters.".into()));
+    let images = images.unwrap_or_default();
+    if (text.trim().is_empty() && images.is_empty()) || text.len() > policy::MAX_COMMENT {
+        return Err(AppError::Invalid("A comment is between 1 and 4,096 characters, or an image.".into()));
     }
-    comment(&app, &share, &share.owner, &text, message_id);
+    if images.len() > policy::MAX_IMAGES {
+        return Err(AppError::Invalid(format!("Attach at most {} images.", policy::MAX_IMAGES)));
+    }
+    let files = store_images(&app, images).await.map_err(AppError::Invalid)?;
+    // The owner's app answering an `@Sush` mention in the room: only the owner's own app posts as it.
+    let author = if as_sush == Some(true) {
+        Author { user_id: proto::SUSH_AUTHOR_ID.into(), name: "Sush".into(), image: None }
+    } else {
+        share.owner.clone()
+    };
+    comment(&app, &share, &author, &text, message_id, files);
     Ok(())
 }
 

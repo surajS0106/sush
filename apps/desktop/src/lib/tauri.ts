@@ -924,8 +924,17 @@ export interface ShareComment {
   author: ShareAuthor;
   text: string;
   messageId?: string | null;
+  /** Image attachments, as `file` parts with blob URLs. */
+  files?: { type: "file"; mediaType: string; url: string; filename?: string }[];
   at: number;
+  /** When its author last changed its text. */
+  editedAt?: number | null;
+  /** Taken back by its author, or removed by the host: text and files are gone. */
+  deleted?: boolean;
 }
+
+/** The author of the host app's answers to `@Sush` in the room (`sush_core::share::SUSH_AUTHOR_ID`). */
+export const SUSH_AUTHOR_ID = "sush:app";
 
 export type ShareAuditKind =
   | "joined"
@@ -1059,7 +1068,9 @@ export type ShareIntent =
   | { kind: "stop" }
   | { kind: "resume" }
   | { kind: "respond"; child?: string | null; callId: string; decision: "approve" | "deny"; answer?: unknown }
-  | { kind: "comment"; text: string; messageId?: string | null }
+  | { kind: "comment"; text: string; messageId?: string | null; images?: ShareImage[] }
+  | { kind: "edit-comment"; id: string; text: string }
+  | { kind: "delete-comment"; id: string }
   | { kind: "request-control" }
   | { kind: "accept-control"; userId: string }
   | { kind: "decline-control"; userId: string }
@@ -1441,8 +1452,10 @@ export const api = {
   shareSuggestionAccept: (threadId: string, suggestionId: string, text: string | null, config: RunConfig) =>
     invoke<void>("share_suggestion_accept", { threadId, suggestionId, text, config }),
   shareSuggestionDrop: (threadId: string, suggestionId: string) => invoke<void>("share_suggestion_drop", { threadId, suggestionId }),
-  shareComment: (threadId: string, text: string, messageId?: string | null) =>
-    invoke<void>("share_comment", { threadId, text, messageId: messageId ?? null }),
+  shareComment: (threadId: string, text: string, messageId?: string | null, images?: ShareImage[], asSush?: boolean) =>
+    invoke<void>("share_comment", { threadId, text, messageId: messageId ?? null, images: images ?? null, asSush: asSush ?? null }),
+  shareCommentEdit: (threadId: string, commentId: string, text: string) => invoke<void>("share_comment_edit", { threadId, commentId, text }),
+  shareCommentDelete: (threadId: string, commentId: string) => invoke<void>("share_comment_delete", { threadId, commentId }),
   /** The answer to a `share-config` frame. */
   shareConfigResult: (requestId: string, config: RunConfig | null, error: string | null) =>
     invoke<void>("share_config_result", { requestId, config, error }),
