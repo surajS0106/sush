@@ -28,11 +28,15 @@ export interface Release {
 }
 
 /** One line on what the version main is building is about. */
-export const UNRELEASED_SUMMARY = "";
+export const UNRELEASED_SUMMARY = "Start a session shared from the outset, spot new group chat messages at a glance, and read replies with cleaner code and links.";
 
 /** Landed since the last release: the notes of the version main is building (`__APP_VERSION__`). */
 export const UNRELEASED: Change[] = [
-  { kind: "new", text: "Start a session that's shared from the outset: the “+” next to Shared in the sidebar now starts a shared chat, Cowork in a folder, or a chat in a project, as well as joining one with a link." },
+  { kind: "new", title: "Start shared", text: "Start a session that's shared from the outset: the “+” next to Shared in the sidebar now starts a shared chat, Cowork in a folder, or a chat in a project, as well as joining one with a link." },
+  { kind: "improved", text: "The group chat in a shared session lights up when someone writes, and shows who said what, so you can see new messages without opening it." },
+  { kind: "improved", text: "People in a shared session each get a color of their own when they have no picture." },
+  { kind: "improved", text: "Inline code in replies follows your text size, links are quieter until you hover them, and your messages look more like chat bubbles." },
+  { kind: "fixed", text: "Starting to share no longer says it failed when only copying the invite link was blocked; the session is live and you can copy the link again." },
 ];
 
 /** Released versions, newest first. */
