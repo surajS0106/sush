@@ -213,6 +213,8 @@ pub struct StepBuilder {
     reasoning: Option<(usize, String)>,
     /// By the provider's tool index: part index, call id, name, raw arguments.
     tools: BTreeMap<u32, (usize, String, String, String)>,
+    /// How much of each call's arguments the UI has been shown, by tool index.
+    shown: HashMap<u32, usize>,
     web: HashMap<String, (usize, Value)>,
     /// What the provider reported for this step: input, output, cached input.
     usage: Option<(Option<u64>, Option<u64>, Option<u64>)>,
@@ -230,6 +232,7 @@ impl StepBuilder {
             text: None,
             reasoning: None,
             tools: BTreeMap::new(),
+            shown: HashMap::new(),
             web: HashMap::new(),
             usage: None,
             prior: Tally::default(),
@@ -307,7 +310,21 @@ impl StepBuilder {
                     );
                     self.tools.insert(index, (i, id, name, String::new()));
                 }
-                self.tools.get_mut(&index).unwrap().3.push_str(&args_delta);
+                let (i, id, name, args) = self.tools.get_mut(&index).unwrap();
+                args.push_str(&args_delta);
+                // The input so far, so a doc, artifact or deck being written shows as it's written, as text does.
+                // Every so often rather than every delta: each update carries the whole input.
+                let shown = self.shown.entry(index).or_default();
+                if args.len() >= *shown + STREAM_INPUT_EVERY {
+                    if let Some(mut input) = partial_args(args) {
+                        *shown = args.len();
+                        strip_provider_citations_in(&mut input);
+                        ops.push(Op::SetPart {
+                            index: *i,
+                            part: json!({ "type": "dynamic-tool", "toolName": name, "toolCallId": id, "state": "input-streaming", "input": input }),
+                        });
+                    }
+                }
             }
             ChatEvent::ServerToolCall { id, name, input } => {
                 // Text after a search belongs after it, so start a new text part.
@@ -386,6 +403,69 @@ impl StepBuilder {
             ops.push(Op::SetPart { index, part: json!({ "type": "reasoning", "text": text, "state": "done" }) });
         }
     }
+}
+
+/// How many more bytes of a call's arguments it takes to show the UI its input again.
+const STREAM_INPUT_EVERY: usize = 240;
+
+/// Arguments still streaming in, read as far as they go: an open string or
+/// container is closed, and a half-written key or value dropped. None until
+/// there's an object to show.
+fn partial_args(args: &str) -> Option<Value> {
+    let mut stack: Vec<char> = Vec::new();
+    let mut in_string = false;
+    let mut escaped = false;
+    // Where the text can be cut after a complete member, with the containers open there.
+    let mut safe: Option<(usize, Vec<char>)> = None;
+    let mut string_start = 0;
+    for (at, c) in args.char_indices() {
+        if in_string {
+            match (escaped, c) {
+                (true, _) => escaped = false,
+                (false, '\\') => escaped = true,
+                (false, '"') => in_string = false,
+                _ => {}
+            }
+            continue;
+        }
+        match c {
+            '"' => {
+                in_string = true;
+                string_start = at;
+            }
+            '{' => stack.push('}'),
+            '[' => stack.push(']'),
+            '}' | ']' => {
+                stack.pop();
+            }
+            ',' => safe = Some((at, stack.clone())),
+            _ => {}
+        }
+    }
+    let close = |text: &str, open: &[char]| -> Option<Value> {
+        let mut s = text.to_owned();
+        s.extend(open.iter().rev());
+        serde_json::from_str::<Value>(&s).ok().filter(Value::is_object)
+    };
+    if in_string {
+        // Inside a value being written: keep it, minus a half-sent escape (`\`, or `\u` short of its four digits).
+        let mut end = if escaped { args.len() - 1 } else { args.len() };
+        let tail = &args[string_start..end];
+        if let Some(u) = tail.rfind("\\u") {
+            let digits = &tail[u + 2..];
+            let backslashes = tail[..u + 1].chars().rev().take_while(|&c| c == '\\').count();
+            if digits.len() < 4 && digits.chars().all(|c| c.is_ascii_hexdigit()) && backslashes % 2 == 1 {
+                end = string_start + u;
+            }
+        }
+        if let Some(v) = close(&format!("{}\"", &args[..end]), &stack) {
+            return Some(v);
+        }
+    } else if let Some(v) = close(args.trim_end(), &stack) {
+        return Some(v);
+    }
+    let (at, open) = safe?;
+    close(&args[..at], &open)
 }
 
 fn parse_args(args: &str) -> Value {
@@ -699,6 +779,43 @@ mod tests {
         );
         assert_eq!(calls, vec![ToolCall { id: "c1".into(), name: "memory_write".into(), input: json!({ "path": "profile" }) }]);
         assert_eq!(unresolved_calls(&messages).len(), 1);
+    }
+
+    #[test]
+    fn partial_args_read_as_far_as_they_go() {
+        assert_eq!(partial_args(r#"{"id":"d","content":"Hello wor"#), Some(json!({ "id": "d", "content": "Hello wor" })));
+        assert_eq!(partial_args(r#"{"id":"d","con"#), Some(json!({ "id": "d" })));
+        assert_eq!(partial_args(r#"{"id":"d","content":"#), Some(json!({ "id": "d" })));
+        assert_eq!(partial_args(r#"{"content":"a\"b\"#), Some(json!({ "content": "a\"b" })));
+        assert_eq!(partial_args(r#"{"content":"a\\"#), Some(json!({ "content": "a\\" })));
+        assert_eq!(partial_args(r#"{"content":"caf\u00"#), Some(json!({ "content": "caf" })));
+        assert_eq!(partial_args(r#"{"todos":[{"content":"x","status":"pen"#), Some(json!({ "todos": [{ "content": "x", "status": "pen" }] })));
+        assert_eq!(partial_args(r#"{"edits":[{"find":"a"},{"fi"#), Some(json!({ "edits": [{ "find": "a" }] })));
+        assert_eq!(partial_args(""), None);
+        assert_eq!(partial_args(r#"{"id""#), None);
+    }
+
+    #[test]
+    fn a_long_tool_input_streams_to_the_ui() {
+        let mut messages = assistant();
+        let mut b = StepBuilder::new(0);
+        let body = "word ".repeat(200);
+        let mut shown = Vec::new();
+        let deltas = [r#"{"id":"d","title":"T","content":""#.to_string(), body[..500].to_string(), body[500..].to_string(), r#""}"#.to_string()];
+        for (n, d) in deltas.into_iter().enumerate() {
+            let id = (n == 0).then(|| "c1".to_string());
+            let name = (n == 0).then(|| "doc_write".to_string());
+            for op in b.handle(ChatEvent::ToolCallDelta { index: 0, id, name, args_delta: d }) {
+                apply(&mut messages, &op);
+                if let Some(c) = messages[0]["parts"][0]["input"]["content"].as_str() {
+                    shown.push(c.len());
+                }
+            }
+        }
+        assert_eq!(messages[0]["parts"][0]["state"], "input-streaming");
+        assert!(shown.len() >= 2 && shown.windows(2).all(|w| w[0] < w[1]), "{shown:?}");
+        let (_, calls) = b.finish();
+        assert_eq!(calls[0].input["content"], json!(body));
     }
 
     #[test]

@@ -49,7 +49,9 @@ export const webFetchTool: ToolSpec = {
 /** Standing instructions while the tools are offered. Kept free of dates and other per-request values for caching. */
 export const WEB_SECTION =
   "You can search the web with web_search and read pages with web_fetch. Decide for yourself when a question needs " +
-  "them; most don't. When you use what you found, say so plainly and cite it. When the question is about a notable " +
+  "them; most don't. Writing from material the user gave you needs none unless they ask for facts to be checked. " +
+  "When a search fails, don't retry it in other words: go on from what you know and say so. " +
+  "When you use what you found, say so plainly and cite it. When the question is about a notable " +
   "person, place, organisation or work, also call topic_lookup for it (searching doesn't show the user any photos).";
 
 /** Added when the user turns on Research: a thorough, sourced answer. */

@@ -1,8 +1,11 @@
 // The doc editor: a Notion-style block editor (BlockNote, shadcn flavour) over
 // a doc's Markdown, with its title and icon above it. "/" opens the block menu,
 // the handle beside each block drags it or opens its menu, and selecting text
-// shows the formatting toolbar, with "Ask Sush" when the doc is open beside a
-// chat. Changes save themselves (`saveDoc`) a moment after typing stops.
+// shows the formatting toolbar: "Comment" (Ctrl+Alt+M) leaves a note on the
+// passage or sends it to Sush, and "Ask Sush" (when the doc is open beside a
+// chat) opens a box at the bottom of the doc with the passage quoted
+// (components/doc-comment-boxes.tsx, lib/doc-comments.ts, lib/doc-marks.ts).
+// Changes save themselves (`saveDoc`) a moment after typing stops.
 //
 // Loaded on demand (React.lazy): the editor is large and most chats never open a doc.
 //
@@ -22,7 +25,6 @@ import {
   SuggestionMenuController,
   type SuggestionMenuProps,
   TableHandlesController,
-  useBlockNoteEditor,
   useComponentsContext,
   useCreateBlockNote,
   useExtensionState,
@@ -39,6 +41,7 @@ import {
   ListChecksIcon,
   ListIcon,
   ListOrderedIcon,
+  MessageSquareIcon,
   MinusIcon,
   PilcrowIcon,
   RotateCcwIcon,
@@ -54,6 +57,7 @@ import { useTheme } from "next-themes";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { DocByline } from "@/components/doc-byline";
+import { AskBox, CommentBox, CommentCard } from "@/components/doc-comment-boxes";
 import { DocTableHandle } from "@/components/doc-table-menu";
 import { MascotSprite } from "@/components/mascot";
 import {
@@ -71,7 +75,10 @@ import { complete, extractJson } from "@/lib/complete";
 import { codeBlockKey } from "@/lib/doc-code-block";
 import { SELECT_ALL_EVENT } from "@/lib/select-all";
 import { blocksToMarkdown, markdownToBlocks, schema } from "@/lib/doc-schema";
+import { addComment, resolveComment, resolveSent, sendComment, useDocComments } from "@/lib/doc-comments";
+import { DOC_MARKS, setDocMarks, type DocMark } from "@/lib/doc-marks";
 import { getDoc, saveDoc } from "@/lib/docs";
+import { useThreadStatuses } from "@/lib/sessions";
 import { useMascot } from "@/lib/mascot";
 import { getTarget } from "@/lib/store";
 import type { Doc } from "@/lib/tauri";
@@ -79,16 +86,29 @@ import { cn } from "@/lib/utils";
 
 // --- toolbar ----------------------------------------------------------------------------
 
-function AskButton({ onAsk }: { onAsk: (selection: string) => void }) {
-  const editor = useBlockNoteEditor(schema);
+const COMMENT_KEY = /Mac|iPhone|iPad|iPod/.test(navigator.platform) ? "⌘⌥M" : "Ctrl+Alt+M";
+
+function CommentButton({ onComment }: { onComment: () => void }) {
+  const Components = useComponentsContext()!;
+  return (
+    <Components.FormattingToolbar.Button
+      mainTooltip="Comment"
+      secondaryTooltip={COMMENT_KEY}
+      label="Comment"
+      icon={<MessageSquareIcon className="size-4" />}
+      onClick={onComment}
+    />
+  );
+}
+
+function AskButton({ onAsk }: { onAsk: () => void }) {
   const Components = useComponentsContext()!;
   const kind = useMascot();
   return (
     <Components.FormattingToolbar.Button
       mainTooltip="Ask Sush about this"
       label="Ask Sush"
-      icon={<MascotSprite kind={kind} scale={0.4} />}
-      onClick={() => onAsk(editor.getSelectedText())}
+      onClick={onAsk}
     >
       <span className="flex items-center gap-1.5 px-0.5 text-xs font-medium">
         <MascotSprite kind={kind} scale={0.35} /> Ask Sush
@@ -305,7 +325,7 @@ function ToolButton({ label, onClick, children, ...rest }: { label: string; onCl
   );
 }
 
-function DocToolbar({ editor, title, onAsk }: { editor: BlockEditor; title: string; onAsk?: (text: string) => void }) {
+function DocToolbar({ editor, title, onAsk }: { editor: BlockEditor; title: string; onAsk?: () => void }) {
   const kind = useMascot();
   const [drawing, setDrawing] = useState(false);
 
@@ -350,10 +370,8 @@ function DocToolbar({ editor, title, onAsk }: { editor: BlockEditor; title: stri
     }
   };
 
-  const ask = () => {
-    const selected = editor.getSelectedText().trim();
-    onAsk?.(selected || blocksToMarkdown(editor, [current()]).trim());
-  };
+  // About the selection when there is one, else the whole doc (DocEditor's `openAsk`).
+  const ask = () => onAsk?.();
 
   return (
     <div className="pointer-events-none sticky bottom-4 z-20 mt-8 flex justify-center">
@@ -479,18 +497,20 @@ const SAVE_DELAY = 700;
 
 export interface DocEditorProps {
   doc: Doc;
-  /** Ask about the selected text in the doc's chat; leave out where there's no chat. */
-  onAsk?: (selection: string) => void;
+  /** The doc is open beside its chat: selected text can be sent to Sush (Ask Sush, a comment sent to Sush). */
+  inChat?: boolean;
   /** The scrolling element's child that holds the blocks, for the outline to find headings in. */
   className?: string;
 }
 
-export default function DocEditor({ doc, onAsk, className }: DocEditorProps) {
+export default function DocEditor({ doc, inChat, className }: DocEditorProps) {
   const { resolvedTheme } = useTheme();
-  const editor = useCreateBlockNote({ schema, extensions: [CODE_HIGHLIGHTING] });
+  const editor = useCreateBlockNote({ schema, extensions: [CODE_HIGHLIGHTING, DOC_MARKS] });
   const rootRef = useRef<HTMLDivElement>(null);
   const [anchor, setAnchor] = useState<Anchor | null>(null);
   const menuOpen = useRef(false);
+  // Ctrl+Alt+M comments on the selection; the key handler below calls the latest version.
+  const commentRef = useRef<() => void>(() => {});
 
   // The sushi sits at the right of the block the cursor is in, level with its first line.
   const place = useCallback(() => {
@@ -531,6 +551,12 @@ export default function DocEditor({ doc, onAsk, className }: DocEditorProps) {
       if (codeBlockKey(editor.prosemirrorView, e)) {
         e.preventDefault();
         e.stopPropagation();
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.altKey && e.code === "KeyM") {
+        e.preventDefault();
+        e.stopPropagation();
+        commentRef.current();
         return;
       }
       if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
@@ -693,6 +719,132 @@ export default function DocEditor({ doc, onAsk, className }: DocEditorProps) {
     return () => ro.disconnect();
   }, [fitTitle]);
 
+  // --- comments and Ask Sush ---
+
+  const comments = useDocComments(doc.id);
+  const commentsRef = useRef(comments);
+  commentsRef.current = comments;
+  const status = useThreadStatuses(doc.threadId ? [doc.threadId] : []);
+  // Waiting on an approval or on a tool the app runs (doc_read, doc_edit) is still the chat at work.
+  const busy = status === "submitted" || status === "streaming" || status === "awaiting";
+  const canSend = !!inChat && !!doc.threadId;
+  const kind = useMascot();
+  const [asking, setAsking] = useState<{ quote: string; from?: number; to?: number } | null>(null);
+  const [commenting, setCommenting] = useState<{ quote: string; from: number; to: number; top: number; left: number } | null>(null);
+  const [card, setCard] = useState<{ id: string; top: number; left: number } | null>(null);
+  const target = { id: doc.id, slug: doc.slug, title: title.trim() || doc.title, threadId: doc.threadId };
+
+  /**
+   * Where a box beside a passage goes in the editor: level with its first line (`top`), to the right of the
+   * text when the margin has room for it, else against the editor's right edge, over the text's end.
+   */
+  const boxAt = (top: number) => {
+    const rootEl = rootRef.current!;
+    const root = rootEl.getBoundingClientRect();
+    const width = Math.min(320, root.width - 32);
+    const text = rootEl.querySelector(".doc-blocks .bn-editor")?.getBoundingClientRect();
+    // The blocks' text ends 54px inside their box (BlockNote's gutter for its handles).
+    const textRight = text ? text.right - 54 - root.left : root.width;
+    const left = textRight + 16 + width <= root.width - 16 ? textRight + 16 : root.width - width - 16;
+    return { top: top - root.top - 6, left: Math.max(16, left) };
+  };
+
+  /** The selected passage: its text and positions, and where a box under it goes. */
+  const selection = () => {
+    const view = editor.prosemirrorView;
+    const { from, to } = view.state.selection;
+    const quote = editor.getSelectedText().trim();
+    if (!quote || to <= from || !rootRef.current) return null;
+    return { quote, from, to, ...boxAt(view.coordsAtPos(from).top) };
+  };
+
+  const openComment = () => {
+    const s = selection();
+    if (!s) return;
+    setAsking(null);
+    setCard(null);
+    setCommenting(s);
+  };
+  commentRef.current = openComment;
+
+  /** Ask Sush about the selection, or with nothing selected, about the whole doc. */
+  const openAsk = () => {
+    const s = selection();
+    setCommenting(null);
+    setCard(null);
+    setAsking({ quote: s?.quote ?? "", from: s?.from, to: s?.to });
+  };
+
+  const postComment = (body: string, send: boolean) => {
+    if (!commenting) return;
+    addComment(target, commenting.quote, body, "comment", send && canSend);
+    setCommenting(null);
+  };
+
+  const sendAsk = (text: string) => {
+    if (!asking) return;
+    addComment(target, asking.quote, text, "ask", true);
+    setAsking(null);
+  };
+
+  // The highlights: open comments, the passage a box is open on, and passages Sush is working on, which pulse.
+  useEffect(() => {
+    const marks: DocMark[] = comments.flatMap((c): DocMark[] =>
+      c.status === "open" ? [{ id: c.id, quote: c.quote, kind: "comment" }] : busy ? [{ id: c.id, quote: c.quote, kind: "working" }] : [],
+    );
+    const pending = commenting ?? asking;
+    if (pending?.quote) marks.push({ id: "pending", quote: pending.quote, kind: "pending", from: pending.from, to: pending.to });
+    try {
+      setDocMarks(editor.prosemirrorView, marks);
+    } catch {
+      // The view isn't mounted yet; the next change draws them.
+    }
+  }, [editor, comments, busy, commenting, asking]);
+
+  // A sent passage is done with once the chat stops working (after a moment, so a run just starting counts).
+  useEffect(() => {
+    if (busy || !comments.some((c) => c.status === "sent")) return;
+    const t = setTimeout(() => resolveSent(doc.id), 1500);
+    return () => clearTimeout(t);
+  }, [busy, comments, doc.id]);
+
+  // Beside the passage Sush is working on, a badge saying so, level with its first line.
+  const working = busy ? comments.find((c) => c.status === "sent") : undefined;
+  const [badge, setBadge] = useState<{ top: number; left: number } | null>(null);
+  useEffect(() => {
+    if (!working) return setBadge(null);
+    const placeBadge = () => {
+      const el = rootRef.current?.querySelector(`[data-doc-mark="${working.id}"]`);
+      setBadge(el ? boxAt(el.getBoundingClientRect().top + 2) : null);
+    };
+    // After the highlight has been drawn.
+    const raf = requestAnimationFrame(placeBadge);
+    window.addEventListener("resize", placeBadge);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("resize", placeBadge);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [working?.id, doc.rev]);
+
+  // Clicking a comment's highlight opens it.
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const onClick = (e: MouseEvent) => {
+      const el = e.target instanceof Element ? e.target.closest<HTMLElement>("[data-doc-mark]") : null;
+      const id = el?.dataset.docMark;
+      if (!el || !id || !commentsRef.current.some((c) => c.id === id && c.status === "open")) return;
+      const r = el.getBoundingClientRect();
+      setCommenting(null);
+      setCard({ id, ...boxAt(r.top) });
+    };
+    root.addEventListener("click", onClick);
+    return () => root.removeEventListener("click", onClick);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const openCard = card ? comments.find((c) => c.id === card.id) : undefined;
+
   const pickIcon = (next: string | null) => {
     setIcon(next);
     iconRef.current = next;
@@ -775,13 +927,46 @@ export default function DocEditor({ doc, onAsk, className }: DocEditorProps) {
         <FormattingToolbarController
           formattingToolbar={() => (
             <FormattingToolbar>
+              <CommentButton onComment={openComment} />
               {getFormattingToolbarItems()}
-              {onAsk && <AskButton onAsk={onAsk} />}
+              {inChat && <AskButton onAsk={() => openAsk()} />}
             </FormattingToolbar>
           )}
         />
       </BlockNoteView>
-      <DocToolbar editor={editor} title={title} onAsk={onAsk} />
+      {asking ? (
+        <AskBox quote={asking.quote} title={target.title} onSend={sendAsk} onClose={() => setAsking(null)} />
+      ) : (
+        <DocToolbar editor={editor} title={title} onAsk={inChat ? openAsk : undefined} />
+      )}
+      {badge && working && (
+        <div
+          aria-live="polite"
+          style={{ top: badge.top, left: badge.left }}
+          className="doc-box-in pointer-events-none absolute z-20 flex items-center gap-1.5 rounded-full border bg-popover/95 py-1 pr-3 pl-1.5 shadow-md backdrop-blur"
+        >
+          <MascotSprite kind={kind} scale={0.35} />
+          <span className="doc-shimmer-text text-xs font-medium">{working.kind === "ask" ? "Sush is on it" : "Sush is editing this"}</span>
+        </div>
+      )}
+      {commenting && <CommentBox top={commenting.top} left={commenting.left} canSend={canSend} onPost={postComment} onCancel={() => setCommenting(null)} />}
+      {card && openCard && (
+        <CommentCard
+          comment={openCard}
+          top={card.top}
+          left={card.left}
+          canSend={canSend}
+          onSend={() => {
+            sendComment(target, openCard.id);
+            setCard(null);
+          }}
+          onResolve={() => {
+            resolveComment(openCard.id);
+            setCard(null);
+          }}
+          onClose={() => setCard(null)}
+        />
+      )}
       {anchor && (
         <BlockSushi
           key={anchor.id}

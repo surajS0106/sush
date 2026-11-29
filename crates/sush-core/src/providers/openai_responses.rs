@@ -23,7 +23,7 @@ pub(crate) fn uses_responses(model: &str) -> bool {
 }
 
 pub(crate) fn request_body(req: &ChatRequest) -> Value {
-    request_body_with(req, web::native_ok(req))
+    request_body_with(req, web::native_search_ok(req))
 }
 
 /// A host speaking Responses without OpenAI's own web search (some Azure
@@ -84,9 +84,10 @@ pub(crate) fn is_xai(base_url: &str) -> bool {
 }
 
 /// Whether this request goes to xAI's Responses API for its search: it offers
-/// Sush's search, and the conversation hasn't already called Sush's own tools.
+/// Sush's search, and the conversation hasn't already called Sush's `web_search`
+/// (a `web_fetch` call is fine: that tool stays in the request).
 pub(crate) fn xai_searches(req: &ChatRequest) -> bool {
-    req.tools.iter().any(|t| t.name == web::SEARCH) && web::native_ok(req)
+    req.tools.iter().any(|t| t.name == web::SEARCH) && web::native_search_ok(req)
 }
 
 /// A Grok request on the Responses API, with xAI's web and X search in place of
@@ -334,6 +335,7 @@ mod tests {
             research: false,
             thinking: None,
             effort: None,
+            cache_key: None,
         }
     }
 
@@ -436,6 +438,12 @@ mod tests {
         assert!(body.get("reasoning").is_none());
         req.effort = Some(Effort::High);
         assert_eq!(xai_body(&req)["reasoning"], json!({ "effort": "high" }));
+        // A page read with Sush's web_fetch earlier keeps xAI's search; a Sush web_search call doesn't.
+        let call = |name: &str| Message { role: Role::Assistant, parts: vec![Part::ToolCall { id: "c1".into(), name: name.into(), input: json!({}) }] };
+        req.messages.push(call(web::FETCH));
+        assert!(xai_searches(&req));
+        req.messages.push(call(web::SEARCH));
+        assert!(!xai_searches(&req));
         req.tools = vec![spec("ls")];
         assert!(!xai_searches(&req));
     }

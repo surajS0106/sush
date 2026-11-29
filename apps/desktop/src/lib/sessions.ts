@@ -35,7 +35,7 @@ import { expandMentions, mentionSegments } from "@/lib/mentions";
 import { recordModelUse } from "@/lib/model-usage";
 import { getProject } from "@/lib/projects";
 import { capsFor, reasoningRequest } from "@/lib/reasoning";
-import { applyDoc, applyDocGone } from "@/lib/docs";
+import { applyDoc, applyDocGone, DOC_AS_TEXT, DOC_WRITE, docsAsText } from "@/lib/docs";
 import { applyNotebook, applyNotebookGone, isNotebookThread } from "@/lib/notebooks";
 import { applyReport, isReportThread, reportForThread, reportRunTools } from "@/lib/reports";
 import { expandSlash } from "@/lib/skills";
@@ -453,10 +453,13 @@ function runConfig(id: string, messages: SushUIMessage[]): RunConfig {
     }
     if (expanded !== undefined && expanded !== text) expansions[m.id] = expanded;
   }
+  // Last, so the rest of the prompt stays the same prefix for every model (prompt caching).
+  const asText = docsAsText(target.model) && ctx.tools.some((t) => t.name === DOC_WRITE);
+  const system = asText ? `${ctx.system ?? ""}\n\n${DOC_AS_TEXT}` : (ctx.system ?? null);
   return {
     providerId: target.providerId,
     model: target.model,
-    system: ctx.system ?? null,
+    system,
     // A connector the user @-mentioned is offered from the start; the rest load on demand.
     tools: runTools(ctx.tools, {
       mentioned: crm ? new Set([...mentionedConnectors(messages), ...mailAndCalendar()]) : mentionedConnectors(messages),
@@ -551,14 +554,20 @@ const isBusy = (id: string) => {
  * adds it at its next step boundary. Otherwise anything still queued (from a
  * run that stopped before taking it) goes along with it.
  */
-export function sendMessage(id: string, text: string, files: FileUIPart[], instruction?: SushMetadata["instruction"]) {
+export function sendMessage(
+  id: string,
+  text: string,
+  files: FileUIPart[],
+  instruction?: SushMetadata["instruction"],
+  docQuote?: SushMetadata["docQuote"],
+) {
   if (isSharedThread(id)) {
     // A guest's message is built on the host from its text alone, so the instruction travels as text.
     void sendShared(id, instruction ? `${text}\n\n${instruction.text}` : text, files);
     return;
   }
   const sent = userMessage(crypto.randomUUID(), text, files);
-  if (instruction) sent.metadata = { instruction };
+  if (instruction || docQuote) sent.metadata = { ...(instruction && { instruction }), ...(docQuote && { docQuote }) };
   if (isBusy(id)) {
     setQueue(id, (q) => [...q, sent]);
     void start(id, { type: "steer", message: sent }, [...current(id), ...(queues.get().get(id) ?? NONE)]);

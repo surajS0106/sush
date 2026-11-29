@@ -53,7 +53,7 @@ import { ControlBanner } from "@/components/control-banner";
 import { FileChanges } from "@/components/file-changes";
 import { SessionOptions } from "@/components/session-options";
 import { DeckCard, SlidesPanel } from "@/components/slides-panel";
-import { DocCard, DocPanel } from "@/components/doc-panel";
+import { DocCard, DocPanel, DocQuote, DocReadRow } from "@/components/doc-panel";
 import { UsageHeatmap } from "@/components/usage-heatmap";
 import { CoworkPanel } from "@/components/workspace-panel";
 import { Mascot } from "@/components/mascot";
@@ -85,7 +85,7 @@ import { modelLogo, providerLogo } from "@/lib/logos";
 import { mentionSegments } from "@/lib/mentions";
 import { parseSlash } from "@/lib/skills";
 import { autoOpenDeck, deckViews, SLIDES_WRITE, useDeckPanel, type Decks } from "@/lib/slides";
-import { autoOpenDoc, DOC_WRITE, docCalls, useDocPanel, type DocCalls } from "@/lib/docs";
+import { autoOpenDocs, DOC_EDIT, DOC_READ, DOC_WRITE, docCalls, useDocPanel, type DocCalls } from "@/lib/docs";
 import { autoOpenFile, DOCX_EDIT, fileVersions, isWordFile, useFilePanel, type FileVersions } from "@/lib/files";
 import { FileAttachment, FileEditCard, FilePanel } from "@/components/file-panel";
 import { formatCost, isLocalUrl } from "@/lib/pricing";
@@ -220,9 +220,7 @@ export function ChatView({ conversation, catalog, hasProviders, onOpenSettings, 
   const openDeck = deckPanel ? decks.byId.get(deckPanel.deckId) : undefined;
   // Docs: the doc open beside the chat, like a deck.
   const docs = useMemo(() => docCalls(id, messages), [id, messages]);
-  useEffect(() => {
-    for (const call of docs.latest.values()) autoOpenDoc(id, call);
-  }, [id, docs]);
+  useEffect(() => autoOpenDocs(id, [...docs.byCall.values(), ...docs.reads.values()]), [id, docs]);
   const docPanel = useDocPanel(id);
   // The panel follows the call it was opened from: that call's doc id settles once its `id` has streamed in.
   const panelCall = docPanel?.callId ? docs.byCall.get(docPanel.callId) : undefined;
@@ -243,7 +241,7 @@ export function ChatView({ conversation, catalog, hasProviders, onOpenSettings, 
   const panel = filePanel && openFileVersions ? (
     <FilePanel threadId={id} versions={openFileVersions} />
   ) : docPanel && openDocId ? (
-    <DocPanel threadId={id} docId={openDocId} call={docs.latest.get(openDocId) ?? panelCall} />
+    <DocPanel threadId={id} docId={openDocId} call={docs.latest.get(openDocId) ?? (panelCall?.edit ? undefined : panelCall)} editing={docs.editing.get(openDocId)} reading={docs.reading.has(openDocId)} />
   ) : openDeck ? (
     <SlidesPanel threadId={id} deck={openDeck} busy={busy} />
   ) : workspace ? (
@@ -897,7 +895,7 @@ function sameMessageProps(a: ChatMessageProps, b: ChatMessageProps) {
   // Artifact, deck, doc and file views are built from the whole thread; only their own cards read them.
   const usesViews = b.message.parts.some(
     (p) =>
-      (p.type === "dynamic-tool" && (p.toolName === ARTIFACT_WRITE || p.toolName === SLIDES_WRITE || p.toolName === DOC_WRITE || p.toolName === DOCX_EDIT)) ||
+      (p.type === "dynamic-tool" && (p.toolName === ARTIFACT_WRITE || p.toolName === SLIDES_WRITE || p.toolName === DOC_WRITE || p.toolName === DOC_EDIT || p.toolName === DOC_READ || p.toolName === DOCX_EDIT)) ||
       (p.type === "file" && isWordFile(p.mediaType, p.filename)),
   );
   return !usesViews || (a.artifacts === b.artifacts && a.decks === b.decks && a.docs === b.docs && a.files === b.files);
@@ -1115,7 +1113,10 @@ const ChatMessage = memo(function ChatMessage({
                 {part.text}
               </MessageResponse>
             ) : (
-              <UserText text={part.text} />
+              <>
+                {message.metadata?.docQuote && <DocQuote threadId={threadId} quote={message.metadata.docQuote} />}
+                <UserText text={part.text} />
+              </>
             )}
           </MessageContent>
         );
@@ -1126,8 +1127,11 @@ const ChatMessage = memo(function ChatMessage({
         if (part.toolName === BRANCH_STATUS && part.toolCallId === branchCall) {
           return <BranchCard key={key} part={part} threadId={threadId} />;
         }
-        if (part.toolName === DOC_WRITE) {
+        if (part.toolName === DOC_WRITE || part.toolName === DOC_EDIT) {
           return <DocCard key={key} threadId={threadId} part={part} call={docs.byCall.get(part.toolCallId)} />;
+        }
+        if (part.toolName === DOC_READ) {
+          return <DocReadRow key={key} threadId={threadId} part={part} read={docs.reads.get(part.toolCallId)} />;
         }
         if (part.toolName === DOCX_EDIT) {
           return <FileEditCard key={key} threadId={threadId} part={part} version={files.byCall.get(part.toolCallId)} />;

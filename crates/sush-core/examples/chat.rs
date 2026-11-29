@@ -40,6 +40,7 @@ async fn main() -> anyhow::Result<()> {
         research: false,
         thinking: None,
         effort: None,
+        cache_key: None,
     };
     let mut stream = provider.stream_chat(req).await?;
     while let Some(ev) = stream.next().await {

@@ -600,6 +600,9 @@ impl Runner<'_> {
             research: self.config.research,
             thinking: self.config.thinking,
             effort: self.config.effort,
+            // The thread's first message id: stable across its runs, and a fork
+            // (same messages) shares the cache it would hit anyway.
+            cache_key: self.messages.first().and_then(|m| m["id"].as_str()).map(|id| format!("sush-{id}")),
         };
         // Steps after tool calls continue the same assistant message, like the AI SDK does.
         let metadata = json!({ "providerId": self.config.provider_id, "model": self.config.model });

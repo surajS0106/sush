@@ -75,6 +75,8 @@ export interface ChatRequest {
   research?: boolean;
   thinking?: boolean | null;
   effort?: Effort | null;
+  /** Names the conversation for the provider's prompt cache (xAI, OpenAI). */
+  cacheKey?: string | null;
 }
 
 export type Effort = "low" | "medium" | "high" | "xhigh" | "max";

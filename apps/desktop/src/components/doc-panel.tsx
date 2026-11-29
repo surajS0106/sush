@@ -13,15 +13,16 @@ import {
   FileTypeIcon,
   HistoryIcon,
   ListIcon,
+  MessageSquareIcon,
   Maximize2Icon,
   Minimize2Icon,
+  PenLineIcon,
   Share2Icon,
   XIcon,
 } from "lucide-react";
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { MessageResponse } from "@/components/ai-elements/message";
-import { usePromptInputController } from "@/components/ai-elements/prompt-input";
 import { ToolResultRow } from "@/components/tool-approval-card";
 import { Button } from "@/components/ui/button";
 import {
@@ -41,8 +42,13 @@ import {
   useDocs,
   copyDocMarkdown,
   copyDocRichText,
+  DOC_EDIT,
   downloadDoc,
+  editPreview,
   headings,
+  splitActive,
+  writingRange,
+  type Range,
   openDoc,
   restoreDocVersion,
   setDocExpanded,
@@ -50,14 +56,17 @@ import {
   useDocPanel,
   wordCount,
   type DocCall,
+  type DocReadCall,
 } from "@/lib/docs";
 import { parseDiagram, renderDiagram, splitDiagrams } from "@/lib/diagram";
 import { PANEL, setLayout, useLayout } from "@/lib/layout";
 import { isSharedThread, type Doc, type DocVersion } from "@/lib/tauri";
 import { BackCloses } from "@/lib/back";
+import type { SushMetadata } from "@/lib/transport";
 import { cn } from "@/lib/utils";
 
-const DocEditor = lazy(() => import("@/components/doc-editor"));
+const loadDocEditor = () => import("@/components/doc-editor");
+const DocEditor = lazy(loadDocEditor);
 
 export function relativeTime(at: number): string {
   const s = Math.round((Date.now() - at) / 1000);
@@ -96,9 +105,18 @@ function IconButton({ label, onClick, children }: { label: string; onClick: () =
 
 // --- the card in the chat -------------------------------------------------------------
 
+/** A muted label with a light running across it, for work in progress. */
+function Shimmer({ children, className }: { children: React.ReactNode; className?: string }) {
+  return <span className={cn("doc-shimmer-text", className)}>{children}</span>;
+}
+
+const plural = (n: number, one: string, many: string) => (n === 1 ? one : `${n.toLocaleString()} ${many}`);
+
+/** A `doc_write` or `doc_edit` call in the chat: the doc's card, opening it beside the chat. */
 export function DocCard({ threadId, part, call }: { threadId: string; part: DynamicToolUIPart; call?: DocCall }) {
   const panel = useDocPanel(threadId);
   const doc = useDoc(call?.docId);
+  const isEdit = part.toolName === DOC_EDIT;
   if (part.state === "output-error") {
     return (
       <ToolResultRow
@@ -107,40 +125,50 @@ export function DocCard({ threadId, part, call }: { threadId: string; part: Dyna
         label={
           <>
             <FileTextIcon className="size-4 shrink-0" />
-            <span className="line-clamp-1 text-left">Couldn't write the doc</span>
+            <span className="line-clamp-1 text-left">{isEdit ? "Couldn't edit the doc" : "Couldn't write the doc"}</span>
           </>
         }
       />
     );
   }
-  if (!call) return null;
+  // An edit can't be placed until its doc's id has streamed in.
+  if (!call) return isEdit ? <LoadingState label="Opening the doc" /> : null;
   const shown = panel?.docId === call.docId || (!!panel?.callId && panel.callId === call.callId);
-  const title = call.streaming ? call.title : (doc?.title ?? call.title);
-  const icon = call.streaming ? call.icon : (doc?.icon ?? call.icon);
+  const title = (call.streaming && !isEdit ? call.title : (doc?.title ?? call.title)) || (call.streaming ? "" : "Untitled");
+  const icon = call.streaming && !isEdit ? call.icon : (doc?.icon ?? call.icon);
   const version = doc?.versions.at(-1);
-  const detail = call.streaming
-    ? call.content
-      ? `Writing… ${wordCount(call.content).toLocaleString()} words`
-      : "Starting your doc…"
-    : doc
-      ? `Doc · v${version?.number ?? 1} · ${wordCount(doc.content).toLocaleString()} words${version?.author === "user" ? " · edited by you" : ""}`
-      : isSharedThread(threadId)
-        ? "Doc · read-only copy"
-        : "Doc · deleted";
+  const changes = (call.edit?.edits.length ?? 0) + (call.edit?.append?.trim() ? 1 : 0);
+  const detail = isEdit
+    ? call.streaming
+      ? `Editing…${changes ? ` ${plural(changes, "1 change", "changes")}` : ""}`
+      : `Edited · ${plural(Math.max(changes, 1), "1 change", "changes")}${version ? ` · v${version.number}` : ""}`
+    : call.streaming
+      ? call.content
+        ? `Writing… ${plural(wordCount(call.content), "1 word", "words")}`
+        : "Starting your doc…"
+      : doc
+        ? `Doc · v${version?.number ?? 1} · ${wordCount(doc.content).toLocaleString()} words${version?.author === "user" ? " · edited by you" : ""}`
+        : isSharedThread(threadId)
+          ? "Doc · read-only copy"
+          : "Doc · deleted";
 
   return (
-    <div className="flex items-center gap-3 rounded-2xl border bg-card p-2.5 pr-3">
+    // Only a card that's being written plays its entrance, not every one in a reopened chat.
+    <div className={cn("flex items-center gap-3 rounded-2xl border bg-card p-2.5 pr-3", call.streaming && "doc-card-in")}>
       <button
         type="button"
         onClick={() => openDoc(threadId, call.docId, call.callId)}
-        aria-label={`Open ${title}`}
-        className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-muted text-xl outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+        aria-label={`Open ${title || "the doc"}`}
+        className={cn(
+          "relative flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted text-xl outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
+          call.streaming && "doc-card-writing",
+        )}
       >
-        <DocIcon icon={icon} className="size-5" />
+        {call.streaming ? <PenLineIcon className="size-5 text-muted-foreground" /> : <DocIcon icon={icon} className="size-5" />}
       </button>
       <div className="min-w-0 flex-1">
-        <p className="truncate font-medium">{title}</p>
-        <p className="truncate text-xs text-muted-foreground">{detail}</p>
+        {title ? <p className="truncate font-medium">{title}</p> : <span aria-hidden className="doc-skel my-1 block h-3.5 w-40 max-w-full" />}
+        <p className="truncate text-xs text-muted-foreground">{call.streaming ? <Shimmer>{detail}</Shimmer> : detail}</p>
       </div>
       <Button
         variant="secondary"
@@ -150,6 +178,56 @@ export function DocCard({ threadId, part, call }: { threadId: string; part: Dyna
         {shown ? "Hide" : "Open"}
       </Button>
     </div>
+  );
+}
+
+/** The passage a message sent from a doc is about (Ask Sush, a comment sent to Sush), above its text. Opens the doc. */
+export function DocQuote({ threadId, quote }: { threadId: string; quote: NonNullable<SushMetadata["docQuote"]> }) {
+  const doc = useDoc(quote.docId);
+  return (
+    <button
+      type="button"
+      onClick={() => doc && openDoc(threadId, quote.docId)}
+      className="mb-1.5 flex w-full max-w-full flex-col gap-0.5 rounded-lg border-l-2 border-brand/60 bg-background/60 py-1.5 pr-2.5 pl-2.5 text-left transition-colors hover:bg-background/90"
+    >
+      <span className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
+        {quote.kind === "comment" ? <MessageSquareIcon className="size-3" /> : <DocIcon icon={doc?.icon} className="size-3 text-[11px]" />}
+        {quote.kind === "comment" ? "Comment on" : quote.quote ? "From" : "About"} {doc?.title ?? quote.title}
+      </span>
+      {quote.quote && <span className="line-clamp-3 text-sm whitespace-pre-wrap text-foreground/75">{quote.quote}</span>}
+    </button>
+  );
+}
+
+/** A `doc_read` call in the chat: a line naming the doc, which opens it. */
+export function DocReadRow({ threadId, part, read }: { threadId: string; part: DynamicToolUIPart; read?: DocReadCall }) {
+  const doc = useDoc(read?.docId);
+  const title = doc?.title || "the doc";
+  if (part.state === "output-error") {
+    return (
+      <ToolResultRow
+        error
+        detail={part.errorText}
+        label={
+          <>
+            <FileTextIcon className="size-4 shrink-0" />
+            <span className="line-clamp-1 text-left">Couldn't read {title}</span>
+          </>
+        }
+      />
+    );
+  }
+  const running = part.state !== "output-available";
+  return (
+    <button
+      type="button"
+      disabled={!read || !doc}
+      onClick={() => read && openDoc(threadId, read.docId)}
+      className="flex min-w-0 max-w-full items-center gap-1.5 text-sm text-muted-foreground transition-colors enabled:hover:text-foreground"
+    >
+      <DocIcon icon={doc?.icon} className="size-4 shrink-0 text-sm" />
+      <span className="truncate text-left">{running ? <Shimmer>Reading {title}</Shimmer> : `Read ${title}`}</span>
+    </button>
   );
 }
 
@@ -248,20 +326,104 @@ export function ShareMenu({ doc, disabled }: { doc: Doc; disabled?: boolean }) {
 
 // --- the doc itself -------------------------------------------------------------------
 
-/** A read-only rendering: the doc while it's written, or an older version. */
-function DocReading({ title, icon, content, streaming }: { title: string; icon?: string | null; content: string; streaming?: boolean }) {
+/** New words fade in as they stream, like a reply in the chat. */
+const WORDS_IN = { animation: "blurIn", duration: 320, easing: "cubic-bezier(0.22, 1, 0.36, 1)", sep: "word", stagger: 18 } as const;
+
+/** Markdown with its diagrams drawn. `animating`: the text is still coming in, and new words fade in. */
+function DocSegments({ content, animating }: { content: string; animating?: boolean }) {
+  return splitDiagrams(content).map((seg, i, all) =>
+    seg.kind === "text" ? (
+      <MessageResponse
+        key={i}
+        className="doc-reading"
+        isAnimating={animating && i === all.length - 1}
+        animated={animating && i === all.length - 1 ? WORDS_IN : undefined}
+      >
+        {seg.text}
+      </MessageResponse>
+    ) : (
+      <DiagramFigure key={i} source={seg.source} drawing={!seg.complete} />
+    ),
+  );
+}
+
+/** Placeholder lines for a page still to come: a heading and paragraphs of ragged widths. */
+function DocSkeleton({ lines = 3, heading }: { lines?: number; heading?: boolean }) {
+  const widths = ["96%", "88%", "92%", "64%", "90%", "78%", "94%", "52%"];
+  return (
+    <div aria-hidden className="doc-skeleton space-y-3">
+      {heading && <span className="doc-skel mb-5 block h-5 w-2/5" />}
+      {Array.from({ length: lines }, (_, i) => (
+        <span
+          key={i}
+          className="doc-skel block h-3"
+          style={{ width: widths[i % widths.length], animationDelay: `${i * 90}ms` }}
+        />
+      ))}
+    </div>
+  );
+}
+
+/** The space the editor gives the date and author under the title, so the page doesn't move when it takes over. */
+function BylineSpace({ writing }: { writing?: boolean }) {
+  return (
+    <div aria-hidden className="doc-byline mt-1.5 mb-4 flex h-6 items-center gap-2">
+      {writing && (
+        <>
+          <span className="doc-skel block h-3 w-20" />
+          <span className="doc-skel block h-3 w-14" style={{ animationDelay: "90ms" }} />
+        </>
+      )}
+    </div>
+  );
+}
+
+/**
+ * A read-only rendering: the doc while it's written, or an older version. Before any text has come in it's a
+ * skeleton page; then the part in progress (`active`, else the last section coming in) shimmers with its new
+ * words fading in, a few ghost lines below it say more is on the way, and an edit scrolls into view.
+ */
+function DocReading({ title, icon, content, streaming, active, edit }: { title: string; icon?: string | null; content: string; streaming?: boolean; active?: Range; edit?: boolean }) {
+  const clean = stripProviderCitations(content);
+  const range = streaming ? (active ?? writingRange(clean)) : undefined;
+  const parts = range ? splitActive(clean, range) : null;
+  const activeRef = useRef<HTMLDivElement>(null);
+  const start = parts?.[0].length;
+  // Each new place an edit works on comes into view; writing at the end is followed by the page (DocBody).
+  useEffect(() => {
+    if (edit && start !== undefined) activeRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [edit, start]);
+  const empty = !clean.trim();
   return (
     <div className="doc-gutter pb-24">
-      {icon && <div className="mb-2 p-1 text-4xl leading-none">{icon}</div>}
-      <h1 className="doc-title mb-6">{title}</h1>
-      {splitDiagrams(stripProviderCitations(content)).map((seg, i, all) =>
-        seg.kind === "text" ? (
-          <MessageResponse key={i} className="doc-reading" isAnimating={streaming && i === all.length - 1}>
-            {seg.text}
-          </MessageResponse>
-        ) : (
-          <DiagramFigure key={i} source={seg.source} drawing={!seg.complete} />
-        ),
+      {/* The editor keeps a row for its icon picker above the title; this keeps the title where it'll be. */}
+      {icon ? <div className="mb-2 p-1 text-4xl leading-none">{icon}</div> : <div aria-hidden className="h-7" />}
+      {title ? (
+        <h1 className={cn("doc-title", streaming && "doc-fade-in")}>{title}</h1>
+      ) : streaming ? (
+        <span aria-hidden className="doc-skel my-1.5 block h-8 w-3/5" />
+      ) : (
+        <h1 className="doc-title text-muted-foreground/50">Untitled</h1>
+      )}
+      <BylineSpace writing={streaming && !edit} />
+      {streaming && empty ? (
+        <DocSkeleton lines={7} heading />
+      ) : parts ? (
+        <>
+          {parts[0] && <DocSegments content={parts[0]} />}
+          {/* Keyed by where it starts, so each new section mounts fresh and its words fade in from the first. */}
+          <div key={parts[0].length} ref={activeRef} className={cn("doc-active", edit && "doc-active-edit")}>
+            <DocSegments content={parts[1]} animating />
+          </div>
+          {parts[2].trim() && <DocSegments content={parts[2]} />}
+          {!edit && (
+            <div className="mt-6 opacity-70">
+              <DocSkeleton lines={2} />
+            </div>
+          )}
+        </>
+      ) : (
+        <DocSegments content={clean} animating={streaming} />
       )}
     </div>
   );
@@ -285,74 +447,131 @@ interface DocBodyProps {
   doc: Doc | undefined;
   /** The newest `doc_write` call for it, while it streams. */
   writing?: DocCall;
+  /** A write or edit that has just finished, shown as written until the stored doc catches up with it. */
+  settling?: DocCall;
+  /** Sush is reading the doc (`doc_read`). */
+  reading?: boolean;
   /** The newest `doc_write` call, shown read-only where the doc isn't kept here (a shared session's guest, or deleted). */
   fallback?: DocCall;
   /** An older version to show read-only. */
   preview?: DocVersion | null;
   onLeavePreview?: () => void;
-  onAsk?: (selection: string) => void;
+  /** The doc is open beside its chat: selected text can be sent to Sush. */
+  inChat?: boolean;
   scrollRef?: React.Ref<HTMLDivElement>;
 }
 
-/** The scrolling page: the doc being written, an older version, or the editor. */
-export function DocBody({ doc, writing, fallback, preview, onLeavePreview, onAsk, scrollRef }: DocBodyProps) {
-  const latest = doc?.versions.at(-1);
+/** A status pill floating over the top of the page, taking no room of its own, so the page doesn't move when it goes. */
+function StatusPill({ label }: { label: string }) {
   return (
-    <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
-      {writing ? (
-        <>
-          <div className="sticky top-0 z-10 flex items-center gap-2 bg-background/70 px-4 py-2 text-xs text-muted-foreground backdrop-blur">
-            <LoadingState label="Sush is writing" />
-          </div>
-          <div className="pt-10">
-            <DocReading title={writing.title} icon={writing.icon} content={writing.content} streaming />
-          </div>
-        </>
-      ) : preview && doc && preview.number !== latest?.number ? (
-        <>
-          <div className="sticky top-0 z-10 flex items-center gap-2 bg-background/70 px-4 py-2 text-sm backdrop-blur">
-            <HistoryIcon className="size-4 text-muted-foreground" />
-            <span className="min-w-0 flex-1 truncate">
-              Viewing v{preview.number} · {preview.note} · {relativeTime(preview.at)}
-            </span>
-            <Button size="sm" variant="ghost" onClick={onLeavePreview}>
-              Back to current
-            </Button>
-            <Button
-              size="sm"
-              onClick={() => {
-                void restoreDocVersion(doc, preview.number);
-                onLeavePreview?.();
-              }}
-            >
-              Restore
-            </Button>
-          </div>
-          <div className="pt-10">
-            <DocReading title={preview.title} icon={doc.icon} content={preview.content} />
-          </div>
-        </>
-      ) : doc ? (
-        <div className="pt-12 pb-32">
-          <Suspense fallback={<div className="doc-gutter text-sm text-muted-foreground">Opening the editor…</div>}>
-            <DocEditor key={doc.id} doc={doc} onAsk={onAsk} />
-          </Suspense>
+    <div className="pointer-events-none sticky top-0 z-10 h-0">
+      <div className="doc-fade-in flex justify-center pt-2">
+        <div className="rounded-full border bg-background/80 px-3 py-1 shadow-sm backdrop-blur">
+          <LoadingState label={label} />
         </div>
-      ) : fallback ? (
-        <>
-          <div className="sticky top-0 z-10 bg-background/70 px-4 py-2 text-xs text-muted-foreground backdrop-blur">
-            Read-only: the doc as Sush last wrote it in this chat.
+      </div>
+    </div>
+  );
+}
+
+/** The scrolling page: the doc being written, an older version, or the editor. */
+export function DocBody({ doc, writing, settling, reading, fallback, preview, onLeavePreview, inChat, scrollRef }: DocBodyProps) {
+  const latest = doc?.versions.at(-1);
+  const page = useRef<HTMLDivElement | null>(null);
+  const setPage = useCallback(
+    (el: HTMLDivElement | null) => {
+      page.current = el;
+      if (typeof scrollRef === "function") scrollRef(el);
+      else if (scrollRef) scrollRef.current = el;
+    },
+    [scrollRef],
+  );
+  // While Sush writes, the page follows the end as it grows, unless the reader scrolls up from it.
+  const follow = useRef(true);
+  const writingNew = !!writing && !writing.edit;
+  const followingRef = useRef(writingNew);
+  followingRef.current = writingNew;
+  const callId = writing?.callId;
+  useEffect(() => {
+    follow.current = true;
+  }, [callId]);
+  useEffect(() => {
+    const el = page.current;
+    const inner = el?.firstElementChild;
+    if (!el || !inner || !writingNew) return;
+    const ro = new ResizeObserver(() => {
+      if (followingRef.current && follow.current) el.scrollTop = el.scrollHeight;
+    });
+    ro.observe(inner);
+    return () => ro.disconnect();
+  }, [writingNew, callId]);
+  const onScroll = () => {
+    const el = page.current;
+    if (el) follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 160;
+  };
+  const shown = writing ?? settling;
+  return (
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      {/* Over the visible page, not the whole doc, so the band is seen passing down it. */}
+      {reading && doc && !shown && <div aria-hidden className="doc-scan" />}
+      <div ref={setPage} onScroll={onScroll} className="relative min-h-0 flex-1 overflow-y-auto">
+        {shown ? (
+          <div key={shown.callId}>
+            {writing ? <StatusPill label={writing.edit ? "Sush is editing" : "Sush is writing"} /> : <StatusPill label="Saving" />}
+            <div className="pt-12">
+              <DocReading title={shown.title} icon={shown.icon} content={shown.content} active={writing?.active} edit={!!shown.edit} streaming={!!writing} />
+            </div>
           </div>
-          <div className="pt-10">
-            <DocReading title={fallback.title} icon={fallback.icon} content={fallback.content} />
+        ) : preview && doc && preview.number !== latest?.number ? (
+          <>
+            <div className="sticky top-0 z-10 flex items-center gap-2 bg-background/70 px-4 py-2 text-sm backdrop-blur">
+              <HistoryIcon className="size-4 text-muted-foreground" />
+              <span className="min-w-0 flex-1 truncate">
+                Viewing v{preview.number} · {preview.note} · {relativeTime(preview.at)}
+              </span>
+              <Button size="sm" variant="ghost" onClick={onLeavePreview}>
+                Back to current
+              </Button>
+              <Button
+                size="sm"
+                onClick={() => {
+                  void restoreDocVersion(doc, preview.number);
+                  onLeavePreview?.();
+                }}
+              >
+                Restore
+              </Button>
+            </div>
+            <div className="pt-10">
+              <DocReading title={preview.title} icon={doc.icon} content={preview.content} />
+            </div>
+          </>
+        ) : doc ? (
+          <div className="relative pt-12 pb-32">
+            {reading && <StatusPill label="Sush is reading" />}
+            {/* Until the editor has loaded, the doc as it reads, so the page is there at once and the editor fades in over it. */}
+            <Suspense fallback={<DocReading title={doc.title} icon={doc.icon} content={doc.content} />}>
+              <div key={doc.id} className="doc-editor-in">
+                <DocEditor doc={doc} inChat={inChat} />
+              </div>
+            </Suspense>
           </div>
-        </>
-      ) : (
-        <div className="flex h-full flex-col items-center justify-center gap-2 p-8 text-center text-sm text-muted-foreground">
-          <FileTextIcon className="size-6" />
-          This doc was deleted.
-        </div>
-      )}
+        ) : fallback ? (
+          <>
+            <div className="sticky top-0 z-10 bg-background/70 px-4 py-2 text-xs text-muted-foreground backdrop-blur">
+              Read-only: the doc as Sush last wrote it in this chat.
+            </div>
+            <div className="pt-10">
+              <DocReading title={fallback.title} icon={fallback.icon} content={fallback.content} />
+            </div>
+          </>
+        ) : (
+          <div className="flex h-full flex-col items-center justify-center gap-2 p-8 text-center text-sm text-muted-foreground">
+            <FileTextIcon className="size-6" />
+            This doc was deleted.
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -430,47 +649,78 @@ interface DocPanelProps {
   docId: string;
   /** The newest `doc_write` call for this doc in the chat. */
   call?: DocCall;
+  /** A `doc_edit` call for it, while it streams in. */
+  editing?: DocCall;
+  /** A `doc_read` call is reading it. */
+  reading?: boolean;
 }
 
-export function DocPanel({ threadId, docId, call }: DocPanelProps) {
+/** How long "Sush is reading" stays up at least: a read takes a moment, and a flash reads as a glitch. */
+const READ_SHOWN_MS = 1100;
+/** How long a finished write waits for the stored doc before the panel stops waiting. */
+const SETTLE_MS = 4000;
+
+export function DocPanel({ threadId, docId, call, editing, reading }: DocPanelProps) {
   const state = useDocPanel(threadId);
   const doc = useDoc(docId);
   const { panel: width } = useLayout();
   const ref = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const expanded = !!state?.expanded;
-  const writing = call?.streaming ? call : undefined;
+  // An edit in progress shows as the doc with the edits so far, read-only like a doc being written.
+  const writing = useMemo(() => {
+    if (call?.streaming) return call;
+    if (!editing?.edit || !doc) return undefined;
+    const preview = editPreview(doc.content, editing.edit);
+    return { ...editing, title: editing.title || doc.title, icon: doc.icon ?? undefined, content: preview.content, active: preview.active };
+  }, [call, editing, doc]);
   const [preview, setPreview] = useState<DocVersion | null>(null);
-  const { textInput } = usePromptInputController();
+
+  // Fetch the editor while Sush writes, so it's ready to take over the moment the doc is saved.
+  useEffect(() => void loadDocEditor(), []);
+
+  // A write that has just finished stays on the page as written until the stored doc has its result (a new
+  // rev), so the page doesn't flash the old doc, "deleted" or an empty editor in between.
+  const last = useRef<{ call: DocCall; rev?: number } | null>(null);
+  const [settling, setSettling] = useState<{ call: DocCall; rev?: number } | null>(null);
+  useEffect(() => {
+    if (writing) {
+      last.current = { call: writing, rev: last.current?.call.callId === writing.callId ? last.current.rev : doc?.rev };
+      setSettling(null);
+      return;
+    }
+    const was = last.current;
+    last.current = null;
+    if (!was) return;
+    setSettling(was);
+    const t = setTimeout(() => setSettling(null), SETTLE_MS);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [writing]);
+  const settled = settling && (!doc || doc.rev === settling.rev) ? settling.call : undefined;
+
+  // "Sush is reading" shows for a moment at least.
+  const [showReading, setShowReading] = useState(false);
+  useEffect(() => {
+    if (reading) {
+      setShowReading(true);
+      return;
+    }
+    const t = setTimeout(() => setShowReading(false), READ_SHOWN_MS);
+    return () => clearTimeout(t);
+  }, [reading]);
 
   // A new version (or another doc) leaves an older one being looked at.
   useEffect(() => setPreview(null), [docId, doc?.versions.at(-1)?.number]);
 
-  // Ask about a passage: it goes into the composer as a quote, ready for the question.
-  const ask = (selection: string) => {
-    const textarea = document.querySelector<HTMLTextAreaElement>('textarea[name="message"]');
-    const quote = selection
-      .trim()
-      .split("\n")
-      .map((l) => `> ${l}`)
-      .join("\n");
-    const title = doc?.title ?? "the doc";
-    const text = `In "${title}":\n${quote}\n\n`;
-    textInput.setInput(text);
-    requestAnimationFrame(() => {
-      textarea?.focus();
-      textarea?.setSelectionRange(text.length, text.length);
-    });
-  };
-
-  const title = writing?.title ?? doc?.title ?? "Doc";
+  const title = writing?.title || doc?.title || "Doc";
 
   return (
     <aside
       ref={ref}
       aria-label={`${title} doc`}
       className={cn(
-        "side-panel relative flex min-w-[320px] shrink-0 flex-col p-2",
+        "side-panel doc-panel-in relative flex min-w-[320px] shrink-0 flex-col p-2",
         expanded ? "flex-1" : "max-w-[calc(100%-360px)] pl-0",
         !expanded && width === null && "w-[56%] max-w-[min(1100px,calc(100%-360px))]",
       )}
@@ -500,7 +750,7 @@ export function DocPanel({ threadId, docId, call }: DocPanelProps) {
           ) : (
             <span className="flex min-w-0 items-center gap-1.5 px-2 text-sm font-medium">
               <DocIcon icon={writing?.icon} className="size-4 text-base" />
-              <span className="truncate">{title}</span>
+              {writing && !writing.title ? <span aria-hidden className="doc-skel block h-3 w-28" /> : <span className="truncate">{title}</span>}
             </span>
           )}
           <div className="flex-1" />
@@ -513,7 +763,17 @@ export function DocPanel({ threadId, docId, call }: DocPanelProps) {
             <XIcon />
           </IconButton>
         </header>
-        <DocBody doc={doc} writing={writing} fallback={call} preview={preview} onLeavePreview={() => setPreview(null)} onAsk={ask} scrollRef={scroller} />
+        <DocBody
+          doc={doc}
+          writing={writing}
+          settling={settled}
+          reading={showReading && !writing}
+          fallback={call}
+          preview={preview}
+          onLeavePreview={() => setPreview(null)}
+          inChat
+          scrollRef={scroller}
+        />
       </section>
     </aside>
   );

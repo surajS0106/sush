@@ -23,23 +23,38 @@ impl OpenAiProvider {
         Self { endpoint, http }
     }
 
-    async fn post(&self, path: &str, body: &Value) -> Result<reqwest::Response, reqwest::Error> {
-        let rb = self.http.post(self.endpoint.url(path)).json(body);
+    /// POST `body`, with the conversation's cache key where the host routes by it.
+    async fn post(&self, path: &str, body: &Value, req: &ChatRequest) -> Result<reqwest::Response, reqwest::Error> {
+        let mut rb = self.http.post(self.endpoint.url(path)).json(body);
+        if let Some(key) = req.cache_key.as_deref().filter(|_| responses::is_xai(&self.endpoint.base_url)) {
+            // xAI caches per server; this keeps a conversation's requests on the one
+            // holding its prefix. Without it most steps of a run missed the cache.
+            rb = rb.header("x-grok-conv-id", key);
+        }
         self.endpoint.apply(rb).send().await
     }
 
+    /// OpenAI's own API routes by `prompt_cache_key`. Only there: other hosts
+    /// speaking this format may refuse a field they don't know.
+    fn with_cache_key(&self, mut body: Value, req: &ChatRequest) -> Value {
+        if let Some(key) = req.cache_key.as_deref().filter(|_| is_openai(&self.endpoint.base_url)) {
+            body["prompt_cache_key"] = json!(key);
+        }
+        body
+    }
+
     async fn stream_responses(&self, req: &ChatRequest) -> Result<EventStream, ProviderError> {
-        let mut body = responses::request_body(req);
-        let mut resp = check_status(NAME, self.post("responses", &body).await?).await;
+        let mut body = self.with_cache_key(responses::request_body(req), req);
+        let mut resp = check_status(NAME, self.post("responses", &body, req).await?).await;
         let refused = matches!(&resp, Err(ProviderError::Http { status, message, .. }) if responses::refuses_web_search(*status, message));
         if refused {
-            body = responses::request_body_with(req, false);
-            resp = check_status(NAME, self.post("responses", &body).await?).await;
+            body = self.with_cache_key(responses::request_body_with(req, false), req);
+            resp = check_status(NAME, self.post("responses", &body, req).await?).await;
         }
         let resp = match resp {
             Err(ProviderError::Http { status, message, .. }) if responses::rejects_summary(status, &message) => {
                 responses::drop_summary(&mut body);
-                check_status(NAME, self.post("responses", &body).await?).await?
+                check_status(NAME, self.post("responses", &body, req).await?).await?
             }
             other => other?,
         };
@@ -50,7 +65,7 @@ impl OpenAiProvider {
     /// refused it (a model without server-side tools, say): Chat Completions with
     /// Sush's search then carries the request. A bad key or a rate limit is an answer.
     async fn stream_xai(&self, req: &ChatRequest) -> Result<Option<EventStream>, ProviderError> {
-        match check_status(NAME, self.post("responses", &responses::xai_body(req)).await?).await {
+        match check_status(NAME, self.post("responses", &responses::xai_body(req), req).await?).await {
             Ok(resp) => Ok(Some(decode_response(resp, responses::ResponsesDecoder::default()))),
             Err(ProviderError::Http { status, message, .. }) if (400..500).contains(&status) && ![401, 403, 429].contains(&status) => {
                 eprintln!("sush: xAI refused its own search ({status}: {message}); using Sush's");
@@ -59,6 +74,10 @@ impl OpenAiProvider {
             Err(e) => Err(e),
         }
     }
+}
+
+fn is_openai(base_url: &str) -> bool {
+    url::Url::parse(base_url).ok().and_then(|u| u.host_str().map(str::to_ascii_lowercase)).is_some_and(|h| h == "api.openai.com")
 }
 
 /// Some OpenAI models reason by default yet refuse function tools on Chat
@@ -71,30 +90,10 @@ fn asks_for_no_reasoning(status: u16, message: &str) -> bool {
 #[async_trait]
 impl Provider for OpenAiProvider {
     async fn stream_chat(&self, req: ChatRequest) -> Result<EventStream, ProviderError> {
-        if responses::uses_responses(&req.model) {
-            match self.stream_responses(&req).await {
-                // A compatible host serving one of these ids may only have Chat Completions.
-                Err(ProviderError::Http { status: 404, .. }) => {}
-                other => return other,
-            }
-        }
-        if responses::is_xai(&self.endpoint.base_url) && responses::xai_searches(&req) {
-            if let Some(stream) = self.stream_xai(&req).await? {
-                return Ok(stream);
-            }
-        }
-        let mut body = request_body(&req);
-        let resp = match check_status(NAME, self.post("chat/completions", &body).await?).await {
-            // Only when the user left it to the model: a level they picked isn't quietly dropped.
-            Err(ProviderError::Http { status, message, .. })
-                if body.get("reasoning_effort").is_none() && asks_for_no_reasoning(status, &message) =>
-            {
-                body["reasoning_effort"] = json!("none");
-                check_status(NAME, self.post("chat/completions", &body).await?).await?
-            }
-            other => other?,
-        };
-        Ok(decode_response(resp, OpenAiDecoder::default()))
+        // Grok's tool calls arrive whole, so it writes docs in its streamed text (`doc_text`).
+        let docs_in_text = super::doc_text::applies(&req.model);
+        let stream = self.stream(req).await?;
+        Ok(if docs_in_text { super::doc_text::wrap(stream) } else { stream })
     }
 
     async fn list_models(&self) -> Result<Vec<ModelInfo>, ProviderError> {
@@ -112,6 +111,35 @@ impl Provider for OpenAiProvider {
             .unwrap_or_default();
         models.sort_by(|a, b| a.id.cmp(&b.id));
         Ok(models)
+    }
+}
+
+impl OpenAiProvider {
+    async fn stream(&self, req: ChatRequest) -> Result<EventStream, ProviderError> {
+        if responses::uses_responses(&req.model) {
+            match self.stream_responses(&req).await {
+                // A compatible host serving one of these ids may only have Chat Completions.
+                Err(ProviderError::Http { status: 404, .. }) => {}
+                other => return other,
+            }
+        }
+        if responses::is_xai(&self.endpoint.base_url) && responses::xai_searches(&req) {
+            if let Some(stream) = self.stream_xai(&req).await? {
+                return Ok(stream);
+            }
+        }
+        let mut body = self.with_cache_key(request_body(&req), &req);
+        let resp = match check_status(NAME, self.post("chat/completions", &body, &req).await?).await {
+            // Only when the user left it to the model: a level they picked isn't quietly dropped.
+            Err(ProviderError::Http { status, message, .. })
+                if body.get("reasoning_effort").is_none() && asks_for_no_reasoning(status, &message) =>
+            {
+                body["reasoning_effort"] = json!("none");
+                check_status(NAME, self.post("chat/completions", &body, &req).await?).await?
+            }
+            other => other?,
+        };
+        Ok(decode_response(resp, OpenAiDecoder::default()))
     }
 }
 
@@ -380,6 +408,7 @@ data: [DONE]
             research: false,
             thinking: None,
             effort: None,
+            cache_key: None,
             messages: vec![
                 Message::text(Role::User, "hi"),
                 Message {
@@ -426,6 +455,7 @@ data: [DONE]
             research: false,
             thinking,
             effort,
+            cache_key: None,
         };
         assert!(request_body(&req(None, None)).get("reasoning_effort").is_none());
         assert!(request_body(&req(Some(true), None)).get("reasoning_effort").is_none());
@@ -454,6 +484,7 @@ data: [DONE]
             research: false,
             thinking: None,
             effort: None,
+            cache_key: None,
         };
         assert!(request_body(&req).get("tools").is_none());
     }

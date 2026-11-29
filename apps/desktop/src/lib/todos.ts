@@ -55,7 +55,8 @@ export const TODO_SECTION =
   "list, one item per thing asked for, then work through it item by item, updating the list as each one starts and finishes, until every item is done or you're blocked on the user. " +
   "Don't stop with items still pending unless you need the user; if you do, say what's left. Only mark an item " +
   "completed when it's actually done: if something failed or is partial, keep it in progress and add an item for " +
-  "what's needed. Only a question or a single small change needs no list.";
+  "what's needed. Only a question or a single small change needs no list, and nor does one piece of writing (an " +
+  "essay, paper, letter or doc, however long, and any looking up it needs): start writing it.";
 
 /** The list in a call's input, or null if it isn't one. Tolerates what a model gets slightly wrong. */
 export function parseTodos(input: unknown): Todo[] | null {

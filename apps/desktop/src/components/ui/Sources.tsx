@@ -64,6 +64,51 @@ const SURFACE: Record<SourcesVariant, {
 
 const FOCUS_RING = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand";
 
+// A page's site icon, through Google's favicon service (what Claude's and
+// ChatGPT's source lists show); the coloured letter until it loads, and in
+// place of it when the site has none (the service then answers with a 16px
+// globe) or the source isn't a web page.
+const iconFailed = new Set<string>();
+
+function siteIcon(url?: string) {
+  if (!url || !/^https?:\/\//i.test(url)) return null;
+  try {
+    const host = new URL(url).hostname;
+    return host ? `https://www.google.com/s2/favicons?domain=${encodeURIComponent(host)}&sz=64` : null;
+  } catch {
+    return null;
+  }
+}
+
+function SourceMark({ source, className, imgClassName }: { source: Source; className: string; imgClassName: string }) {
+  const icon = siteIcon(source.url);
+  const [state, setState] = useState<"loading" | "ok" | "none">(() => (!icon || iconFailed.has(icon) ? "none" : "loading"));
+  return (
+    <span className={`relative flex shrink-0 items-center justify-center overflow-hidden rounded-full font-semibold text-white ${state === "ok" ? "bg-white" : source.tone} ${className}`}>
+      {state !== "ok" && source.letter}
+      {icon && state !== "none" && (
+        <img
+          src={icon}
+          alt=""
+          aria-hidden
+          draggable={false}
+          referrerPolicy="no-referrer"
+          className={`absolute ${imgClassName} ${state === "ok" ? "" : "opacity-0"}`}
+          onLoad={(e) => {
+            const ok = e.currentTarget.naturalWidth > 16;
+            if (!ok) iconFailed.add(icon);
+            setState(ok ? "ok" : "none");
+          }}
+          onError={() => {
+            iconFailed.add(icon);
+            setState("none");
+          }}
+        />
+      )}
+    </span>
+  );
+}
+
 function ChevronIcon() {
   return <PhCaretDown size={12} weight="bold" aria-hidden />;
 }
@@ -158,12 +203,7 @@ export function SourceList({
       >
         <span className="flex -space-x-1.5">
           {sources.slice(0, 5).map((s) => (
-            <span
-              key={s.n}
-              className={`flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-semibold text-white ring-2 ring-white dark:ring-stone-950 ${s.tone}`}
-            >
-              {s.letter}
-            </span>
+            <SourceMark key={s.n} source={s} className="h-5 w-5 text-[11px] ring-2 ring-white dark:ring-stone-950" imgClassName="h-3.5 w-3.5" />
           ))}
         </span>
         <span className={`text-xs font-medium ${tone.chipLabel}`}>
@@ -235,9 +275,7 @@ export function SourceList({
                           )}
                         </AnimatePresence>
                       )}
-                      <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-white ${s.tone}`}>
-                        {s.letter}
-                      </span>
+                      <SourceMark source={s} className="h-8 w-8 text-xs" imgClassName="h-5 w-5" />
                       <span className="min-w-0 flex-1">
                         <span className={`block truncate text-sm font-medium ${tone.rowTitle}`}>{s.title}</span>
                         <span className={`block truncate text-xs ${tone.rowDomain}`}>{s.domain}</span>

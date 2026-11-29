@@ -1,6 +1,8 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
+/* Streamdown's word fade-in (`animated`), used where a doc is being written (doc-panel.tsx). */
+@import "streamdown/styles.css";
 @import "@fontsource-variable/geist";
 /* Chat font choices (Settings → General). The variable fonts cover every
    weight; the monospaces ship only the static weights they have. */
@@ -923,6 +925,42 @@ button.doc-code-lang:hover, .doc-code-copy:hover { background: var(--accent); co
 .doc-diagram { display: flex; justify-content: center; padding: 12px 0; overflow-x: auto; }
 .doc-diagram svg { max-width: 100%; height: auto; }
 .doc-diagram-error { color: var(--muted-foreground); font-size: 14px; }
+/* The part of a doc Sush is writing or editing: a light sweeping across it and a pulsing bar in the margin. */
+.doc-active { position: relative; margin-top: 0.75em; border-radius: 8px; }
+.doc-active + * { margin-top: 0.75em; }
+.doc-active::before {
+  content: "";
+  position: absolute;
+  left: -14px;
+  top: 0.3em;
+  bottom: 0.3em;
+  width: 3px;
+  border-radius: 3px;
+  background: var(--primary);
+  animation: doc-active-bar 1.4s ease-in-out infinite;
+}
+.doc-active::after {
+  content: "";
+  position: absolute;
+  inset: -4px -8px;
+  border-radius: 10px;
+  pointer-events: none;
+  background: linear-gradient(100deg, transparent 25%, color-mix(in oklab, var(--primary) 11%, transparent) 50%, transparent 75%);
+  background-size: 250% 100%;
+  animation: doc-active-sweep 2.2s linear infinite;
+}
+@keyframes doc-active-bar {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 1; }
+}
+@keyframes doc-active-sweep {
+  from { background-position: 125% 0; }
+  to { background-position: -125% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .doc-active::before { animation: none; opacity: 0.8; }
+  .doc-active::after { animation: none; background: color-mix(in oklab, var(--primary) 6%, transparent); }
+}
 .doc-reading { font-size: 15px; line-height: 1.65; }
 .doc-reading > * + * { margin-top: 0.75em; }
 .doc-reading > :is(h1, h2, h3) { font-weight: 600; letter-spacing: -0.01em; line-height: 1.3; }
@@ -930,6 +968,101 @@ button.doc-code-lang:hover, .doc-code-copy:hover { background: var(--accent); co
 .doc-reading > h2 { font-size: 1.2em; margin-top: 1.5em; }
 .doc-reading > h3 { font-size: 1.0667em; margin-top: 1.2em; }
 .doc-reading table { font-size: 14px; }
+/* Docs opening and filling in (doc-panel.tsx). The panel slides in from the right; the editor fades in
+   over the read-only page it takes over from; placeholder lines shimmer until text arrives; and while
+   Sush reads a doc, a soft band passes down the page. */
+@keyframes doc-panel-in {
+  from { opacity: 0; transform: translateX(28px); }
+  to { opacity: 1; transform: none; }
+}
+.doc-panel-in { animation: doc-panel-in 380ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+@keyframes doc-fade-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+.doc-fade-in { animation: doc-fade-in 320ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+@keyframes doc-editor-in {
+  from { opacity: 0.45; }
+  to { opacity: 1; }
+}
+.doc-editor-in { animation: doc-editor-in 260ms ease-out both; }
+.doc-card-in { animation: fade-up 280ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.doc-skel {
+  border-radius: 6px;
+  background: linear-gradient(90deg, var(--muted) 0%, color-mix(in oklab, var(--muted-foreground) 14%, var(--muted)) 50%, var(--muted) 100%);
+  background-size: 220% 100%;
+  animation: doc-skel 1.5s ease-in-out infinite;
+}
+@keyframes doc-skel {
+  from { background-position: 120% 0; }
+  to { background-position: -120% 0; }
+}
+.doc-skeleton { animation: doc-fade-in 320ms ease-out both; }
+/* The card's icon tile while its doc is written. */
+.doc-card-writing::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 30%, color-mix(in oklab, var(--primary) 16%, transparent) 50%, transparent 70%);
+  background-size: 250% 100%;
+  animation: doc-active-sweep 1.8s linear infinite;
+}
+.doc-shimmer-text {
+  color: transparent;
+  background-image: linear-gradient(90deg, var(--muted-foreground) 35%, var(--foreground) 50%, var(--muted-foreground) 65%);
+  background-size: 200% 100%;
+  background-clip: text;
+  -webkit-background-clip: text;
+  animation: shimmer-text 1.6s linear infinite;
+}
+.doc-scan {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+  background: linear-gradient(180deg, transparent, color-mix(in oklab, var(--primary) 9%, transparent) 50%, transparent);
+  background-size: 100% 320px;
+  background-repeat: no-repeat;
+  animation: doc-scan 1.6s cubic-bezier(0.45, 0, 0.55, 1) infinite, doc-fade-in 240ms ease-out both;
+}
+/* Highlights in the doc editor (lib/doc-marks.ts), in the accent picked in Settings → Appearance (`--brand`): a comment, the passage a comment or Ask Sush
+   box is open on, and a passage Sush is working on, which pulses until the chat is done. */
+.doc-mark {
+  border-radius: 2px;
+  background: color-mix(in oklab, var(--brand) 22%, transparent);
+  box-shadow: 0 2px 0 -0.5px color-mix(in oklab, var(--brand) 70%, transparent);
+  transition: background-color 200ms;
+}
+.doc-mark-comment { cursor: pointer; }
+.doc-mark-comment:hover { background: color-mix(in oklab, var(--brand) 32%, transparent); }
+.doc-mark-working { animation: doc-mark-pulse 1.3s ease-in-out infinite; }
+/* The passage an edit is rewriting, in the read-only view the panel shows while it streams: the same pulse. */
+.doc-active-edit { animation: doc-mark-pulse 1.3s ease-in-out infinite; }
+.doc-active-edit::after { display: none; }
+@keyframes doc-mark-pulse {
+  0%, 100% { background-color: color-mix(in oklab, var(--brand) 10%, transparent); }
+  50% { background-color: color-mix(in oklab, var(--brand) 36%, transparent); }
+}
+@keyframes doc-box-in {
+  from { opacity: 0; transform: translateY(6px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+.doc-box-in { animation: doc-box-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+@media (prefers-reduced-motion: reduce) {
+  .doc-active-edit { animation: none; }
+  .doc-mark-working { animation: none; background: color-mix(in oklab, var(--brand) 30%, transparent); }
+  .doc-box-in { animation: none; }
+}
+@keyframes doc-scan {
+  from { background-position: 0 -320px; }
+  to { background-position: 0 calc(100% + 320px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .doc-panel-in, .doc-fade-in, .doc-editor-in, .doc-card-in, .doc-skeleton { animation: none; }
+  .doc-skel, .doc-card-writing::after, .doc-shimmer-text, .doc-scan { animation: none; }
+  .doc-shimmer-text { color: var(--muted-foreground); background: none; }
+  [data-sd-animate] { animation: none; }
+}
 @media (max-width: 640px) {
   .doc-gutter, .doc-editor .bn-editor { padding-inline: 24px; }
 }

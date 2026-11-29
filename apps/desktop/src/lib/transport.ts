@@ -49,6 +49,11 @@ export interface SushMetadata {
    */
   instruction?: { text: string; approves?: string[] };
   /**
+   * On a message sent from a doc (Ask Sush, or a comment sent to Sush, `lib/doc-comments.ts`): the passage it's
+   * about, drawn as a quote above the text. The model gets it through `instruction`.
+   */
+  docQuote?: { docId: string; title: string; quote: string; kind: "comment" | "ask" };
+  /**
    * On the summary "Compact now" adds (`lib/compact.ts`): the model reads the thread from this
    * message on (`sush_core::agent::ui::to_core`), with its text in place of what came before.
    */

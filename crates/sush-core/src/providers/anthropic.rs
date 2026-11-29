@@ -565,6 +565,7 @@ data: {"type":"message_stop"}
             research: false,
             thinking: None,
             effort: None,
+            cache_key: None,
             messages: vec![
                 Message::text(Role::System, "extra rules"),
                 Message::text(Role::User, "a"),
@@ -629,6 +630,7 @@ data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"outpu
             research: false,
             thinking: None,
             effort: None,
+            cache_key: None,
         };
         let body = request_body(&req);
         assert!(body["tools"][0].get("cache_control").is_none());
@@ -654,6 +656,7 @@ data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"outpu
             research: false,
             thinking: None,
             effort: None,
+            cache_key: None,
         };
         assert_eq!(request_body(&req("claude-opus-5-5"))["thinking"], json!({"type": "adaptive", "display": "summarized"}));
         assert!(request_body(&req("claude-opus-4-8")).get("thinking").is_none());
@@ -682,6 +685,7 @@ data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"outpu
                 research: false,
                 thinking,
                 effort,
+                cache_key: None,
             })
         };
         let adaptive = json!({ "type": "adaptive", "display": "summarized" });
@@ -710,6 +714,7 @@ data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"outpu
             research: true,
             thinking: None,
             effort: None,
+            cache_key: None,
         };
         let types = |model: &str| -> Vec<String> {
             request_body(&req(model))["tools"]
@@ -738,6 +743,7 @@ data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"outpu
             research: false,
             thinking: None,
             effort: None,
+            cache_key: None,
         };
         let names = |body: Value| -> Vec<String> {
             body["tools"].as_array().unwrap().iter().map(|t| t["type"].as_str().or(t["name"].as_str()).unwrap().to_owned()).collect()
@@ -775,6 +781,7 @@ data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"outpu
             research: false,
             thinking: None,
             effort: None,
+            cache_key: None,
         };
         let block = &request_body(&req)["messages"][0]["content"][0];
         assert_eq!(block["type"], "document");
@@ -873,6 +880,7 @@ data: {"type":"content_block_stop","index":2}
             research: false,
             thinking: None,
             effort: None,
+            cache_key: None,
         };
         let body = request_body(&req);
         let block = &body["messages"][1]["content"][0]["content"][0];

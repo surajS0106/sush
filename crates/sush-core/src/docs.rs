@@ -241,9 +241,16 @@ pub fn apply_tool(name: &str, thread_id: &str, existing: Option<Doc>, input: &Va
         }
         DOC_EDIT => {
             let mut doc = existing.ok_or_else(|| format!("There's no doc with id `{slug}` in this chat. Create it with doc_write."))?;
-            let edits = input.get("edits").and_then(Value::as_array).ok_or("doc_edit needs `edits`: a list of { find, replace }.")?;
+            // `append` adds the next part of a doc being written in parts (`DOC_IN_PARTS` in the UI).
+            let append = str_field(input, "append").map(str::trim).filter(|a| !a.is_empty());
+            let no_edits = Vec::new();
+            let edits = match input.get("edits") {
+                Some(e) => e.as_array().ok_or("doc_edit's `edits` must be a list of { find, replace }.")?,
+                None if append.is_some() => &no_edits,
+                None => return Err("doc_edit needs `edits`: a list of { find, replace }, or `append`.".into()),
+            };
             let title = str_field(input, "title").and_then(clean_title);
-            if edits.is_empty() && title.is_none() {
+            if edits.is_empty() && title.is_none() && append.is_none() {
                 return Err("doc_edit needs at least one edit.".into());
             }
             let mut content = doc.content.clone();
@@ -261,6 +268,15 @@ pub fn apply_tool(name: &str, thread_id: &str, existing: Option<Doc>, input: &Va
                     n => return Err(format!("Edit {}: the `find` text is in the doc {n} times; include more of the surrounding text so it's unique, or set `all` to replace every one. No edits were made.", i + 1)),
                 }
             }
+            if let Some(more) = append {
+                let kept = content.trim_end().len();
+                content.truncate(kept);
+                if !content.is_empty() {
+                    content.push_str("\n\n");
+                }
+                content.push_str(more);
+                content.push('\n');
+            }
             check_size(&content)?;
             let note = str_field(input, "note").map(str::trim).filter(|n| !n.is_empty()).unwrap_or("Edited").to_string();
             let title = title.unwrap_or_else(|| doc.title.clone());
@@ -274,7 +290,16 @@ pub fn apply_tool(name: &str, thread_id: &str, existing: Option<Doc>, input: &Va
                 doc.seen_rev = doc.rev;
             }
             let n = edits.len();
-            let output = format!("Made {n} {} to \"{}\" (v{}).", if n == 1 { "edit" } else { "edits" }, doc.title, doc.versions.last().map_or(1, |v| v.number));
+            let version = doc.versions.last().map_or(1, |v| v.number);
+            let output = match (n, append.is_some()) {
+                (0, true) => format!("Added the next part to \"{}\" (v{version}).", doc.title),
+                (n, added) => format!(
+                    "Made {n} {} to \"{}\"{} (v{version}).",
+                    if n == 1 { "edit" } else { "edits" },
+                    doc.title,
+                    if added { " and added the next part" } else { "" }
+                ),
+            };
             Ok(ToolOutcome { doc: Some(doc), output })
         }
         _ => Err(format!("Unknown doc tool {name}.")),
@@ -446,6 +471,21 @@ mod tests {
         assert!(read.output.contains("One, and mine"));
         assert!(read.output.contains("has edited"));
         assert!(write(read.doc, json!({ "id": "plan", "title": "Plan", "content": "Two" })).is_ok());
+    }
+
+    #[test]
+    fn append_adds_the_next_part() {
+        let doc = write(None, json!({ "id": "d", "title": "D", "content": "First part.\n" })).unwrap();
+        let call = |doc: &Doc, input: Value| apply_tool(DOC_EDIT, "t1", Some(doc.clone()), &input, 2_000);
+        let out = call(&doc, json!({ "id": "d", "append": "Second part." })).unwrap();
+        assert!(out.output.starts_with("Added the next part"));
+        let doc = out.doc.unwrap();
+        assert_eq!(doc.content, "First part.\n\nSecond part.\n");
+        // With edits too, the edits apply first.
+        let doc = call(&doc, json!({ "id": "d", "edits": [{ "find": "First", "replace": "Opening" }], "append": "Third." })).unwrap().doc.unwrap();
+        assert_eq!(doc.content, "Opening part.\n\nSecond part.\n\nThird.\n");
+        assert!(call(&doc, json!({ "id": "d" })).unwrap_err().contains("append"));
+        assert!(call(&doc, json!({ "id": "d", "append": "  " })).is_err());
     }
 
     #[test]

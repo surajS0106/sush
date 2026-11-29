@@ -84,9 +84,32 @@ function claudeCaps(model: string): ReasoningCaps {
   return NO_CONTROLS;
 }
 
+// xAI's levels, from https://docs.x.ai/developers/model-capabilities/text/reasoning: Grok 4.5 and
+// later always reason (`none` is refused), 4.6 added `xhigh`, and only 4.3 can be switched off.
+// Both of xAI's paths take the level (`reasoning_effort` on Chat Completions, `xai_body` on Responses).
+// A router's prefixed id (`x-ai/grok-4.7`) is left alone: routers name these settings their own way.
+function grokCaps(id: string): ReasoningCaps {
+  if (/multi-agent|non-reasoning|imagine|image|vision|voice/.test(id)) return NO_CONTROLS;
+  const m = /^grok-(\d+)(?:\.(\d+))?/.exec(id);
+  if (!m) return NO_CONTROLS;
+  const version = Number(m[1]) + Number(`0.${m[2] ?? 0}`);
+  const always = (efforts: Effort[]): ReasoningCaps => ({
+    thinking: "always",
+    thinkingDefault: true,
+    efforts,
+    defaultEffort: "high",
+    note: "Grok always thinks. Effort sets how much: lower is faster.",
+  });
+  if (version >= 4.6) return always(["low", "medium", "high", "xhigh"]);
+  if (version >= 4.5) return always(THREE);
+  if (version >= 4.3 && version < 4.4) return { thinking: "optional", thinkingDefault: true, efforts: THREE, defaultEffort: "high", offDisablesEffort: true };
+  return NO_CONTROLS;
+}
+
 function openaiCaps(model: string): ReasoningCaps {
   // Routers prefix the vendor (`openai/gpt-5.5`).
   const id = model.slice(model.lastIndexOf("/") + 1).toLowerCase();
+  if (id.startsWith("grok-")) return model.includes("/") ? NO_CONTROLS : grokCaps(id);
 
   // These go to the Responses API (`uses_responses` in providers/openai_responses.rs: keep in step),
   // except through a router, whose prefixed ids stay on Chat Completions.

@@ -24,7 +24,18 @@ pub const FETCH: &str = "web_fetch";
 /// not when the conversation already holds calls to Sush's tools (from another model
 /// earlier on), which would then name a tool the request no longer defines.
 pub fn native_ok(req: &crate::ChatRequest) -> bool {
-    !req.messages.iter().flat_map(|m| &m.parts).any(|p| matches!(p, crate::Part::ToolCall { name, .. } if name == SEARCH || name == FETCH))
+    !called(req, &[SEARCH, FETCH])
+}
+
+/// The same for a provider that swaps only `web_search` and keeps Sush's `web_fetch`
+/// (OpenAI Responses, xAI): an earlier `web_fetch` call still names a tool the
+/// request defines, so it mustn't cost the rest of the thread the native search.
+pub fn native_search_ok(req: &crate::ChatRequest) -> bool {
+    !called(req, &[SEARCH])
+}
+
+fn called(req: &crate::ChatRequest, names: &[&str]) -> bool {
+    req.messages.iter().flat_map(|m| &m.parts).any(|p| matches!(p, crate::Part::ToolCall { name, .. } if names.contains(&name.as_str())))
 }
 
 const OLLAMA: &str = "https://ollama.com/api";
@@ -80,6 +91,7 @@ async fn ollama(http: &reqwest::Client, key: &str, path: &str, body: Value) -> R
     match resp.status().as_u16() {
         200..=299 => resp.json().await.map_err(|_| "Ollama sent an unreadable answer".to_string()),
         401 | 403 => Err("Ollama didn't accept the key in Settings → Search".into()),
+        402 => Err("the Ollama account has run out of web search credits".into()),
         429 => Err("the Ollama account's web search limit was reached; try again later".into()),
         s => Err(format!("Ollama's web search answered HTTP {s}")),
     }
@@ -133,17 +145,19 @@ fn page(url: String, title: Option<String>, content: &str, offset: usize) -> Web
 /// previous call returned) on.
 pub async fn fetch(http: &reqwest::Client, key: Option<&str>, url: &str, offset: usize) -> Result<WebPage, String> {
     let url = parse_url(url)?;
-    match key {
-        Some(key) => {
-            let body = ollama(http, key, "web_fetch", json!({ "url": url.as_str() })).await?;
-            let title = body["title"].as_str().map(str::trim).filter(|t| !t.is_empty()).map(str::to_owned);
-            Ok(page(url.to_string(), title, body["content"].as_str().unwrap_or_default().trim(), offset))
-        }
-        None => {
-            let (url, title, text) = fetch_here(&url).await?;
-            Ok(page(url, title, &text, offset))
+    if let Some(key) = key {
+        // Out of credits, rate-limited or down, Ollama shouldn't stop a page being read:
+        // it's then fetched from this machine, under the same public-address rules.
+        match ollama(http, key, "web_fetch", json!({ "url": url.as_str() })).await {
+            Ok(body) => {
+                let title = body["title"].as_str().map(str::trim).filter(|t| !t.is_empty()).map(str::to_owned);
+                return Ok(page(url.to_string(), title, body["content"].as_str().unwrap_or_default().trim(), offset));
+            }
+            Err(e) => eprintln!("sush: web_fetch through Ollama failed ({e}); reading the page from here"),
         }
     }
+    let (url, title, text) = fetch_here(&url).await?;
+    Ok(page(url, title, &text, offset))
 }
 
 fn parse_url(url: &str) -> Result<reqwest::Url, String> {

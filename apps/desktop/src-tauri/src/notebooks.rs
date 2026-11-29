@@ -860,6 +860,7 @@ async fn transcribe(state: &AppState, bytes: Vec<u8>) -> Result<Vec<notebooks::P
             research: false,
             thinking: None,
             effort: None,
+            cache_key: None,
         };
         let failed = |e: String| format!("{model} couldn't read the scanned pages ({e}). Pick a model that reads PDFs, like Claude or GPT, and choose Read again.");
         let mut stream = provider.stream_chat(request).await.map_err(|e| failed(e.to_string()))?;

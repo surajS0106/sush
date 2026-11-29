@@ -28,10 +28,19 @@ export interface Release {
 }
 
 /** One line on what the version main is building is about. */
-export const UNRELEASED_SUMMARY = "";
+export const UNRELEASED_SUMMARY = "Docs write live beside the chat and take comments, Grok gets an Effort setting, and chats with Grok and OpenAI models cost less.";
 
 /** Landed since the last release: the notes of the version main is building (`__APP_VERSION__`). */
-export const UNRELEASED: Change[] = [];
+export const UNRELEASED: Change[] = [
+  { kind: "new", title: "Docs write live", text: "Docs now fill in beside the chat as Sush writes them, the way replies do, with every model including Grok, instead of appearing all at once when finished. Changes to a doc show as they're made too: added sections grow at the end and rewritten passages change in place. The part Sush is working on shimmers, and an edit further down the doc scrolls into view." },
+  { kind: "new", title: "Comment on docs", text: "Select text in a doc to comment on it (Ctrl+Alt+M): leave yourself a note, or tick Send to Sush to have it changed. Ask Sush now opens a box at the bottom of the doc with the passage quoted, instead of pasting it into the chat box, and the message shows the passage as a quote. While Sush works on a passage it pulses." },
+  { kind: "improved", text: "Opening a doc feels smoother: the panel slides in with a placeholder page while Sush gets started, words fade in as they're written, the page follows along as it grows, and the editor takes over without a flash once it's saved. When Sush reads or edits a doc, it opens beside the chat and shows what it's doing, with a card in the chat instead of a raw tool name." },
+  { kind: "improved", text: "Asking for a paper, essay or other long piece of writing gets straight to writing it, in the style you asked for, instead of making a plan and researching first." },
+  { kind: "new", text: "Grok models have an Effort setting (Low to Extra high), so you can trade depth of thinking for speed." },
+  { kind: "fixed", text: "Grok kept using xAI's own web search only until it read a page, then switched to Ollama's search; it now keeps xAI's search for the whole chat. Reading a page also works when your Ollama account is out of credits." },
+  { kind: "improved", text: "Sources under an answer show each site's own logo instead of a coloured letter." },
+  { kind: "improved", text: "Chats with Grok and OpenAI models cost less: each chat's requests now reach the provider's prompt cache, so the conversation so far is billed at the cached rate far more often." },
+];
 
 /** Released versions, newest first. */
 const RELEASED: Release[] = [

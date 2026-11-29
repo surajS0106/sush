@@ -58,9 +58,15 @@ export const docWriteTool: ToolSpec = {
   description:
     "Create or rewrite a doc: a Notion-style document shown in a panel beside the chat, which the user can edit in place " +
     "and share or export. Use it whenever the user asks for a doc, document, write-up, report, guide, plan, playbook, " +
-    "proposal, brief, one-pager, explainer, spec or notes to keep, and for any substantial structured answer they'll want " +
+    "proposal, brief, one-pager, explainer, spec or notes to keep, for long-form writing (a paper, essay, article, " +
+    "chapter, story, speech or letter), and for any substantial structured answer they'll want " +
     "to keep, edit or pass on (e.g. 'how do I sell X', 'write a launch plan'). Use artifact_write instead for code and files " +
-    "in a given format, and slides_write for presentations. Research first when facts matter, then write the doc in one go. " +
+    "in a given format, and slides_write for presentations. The doc opens beside the chat and fills in as you write it, " +
+    "so get to it promptly: when the user gave you the material (an outline, notes, a draft to expand), write from it " +
+    "straight away, with no plan; when facts need checking, a search or two first, not a research project, and say in " +
+    "your reply what you didn't check. Write the whole doc in one call. " +
+    "The user's own instructions about form (e.g. continuous prose, no headings or bullets, a set length) override the template below; " +
+    "for an essay or paper, write flowing paragraphs. " +
     DOC_TEMPLATE +
     " Content is GitHub Markdown without the title (the title is shown above it). Always pass the complete content. Write " +
     "a doc once: every later change to it (a fact, a link, a section, a fix) goes through doc_edit, which sends only the " +
@@ -94,7 +100,8 @@ export const docEditTool: ToolSpec = {
     "(`find`, copied from the doc as it is now) with `replace`; set `all` to replace every occurrence instead. To add a " +
     "section, find the line it should follow and replace it with that line plus the new section. Keep to the doc's " +
     "structure and style (as doc_write describes). All edits apply or none do. Use it for every change to a doc that " +
-    "exists, however many places it touches, rather than rewriting the doc with doc_write.",
+    "exists, however many places it touches, rather than rewriting the doc with doc_write. To continue a doc you're " +
+    "writing, pass `append` (the next part, added at the end) instead of edits.",
   inputSchema: {
     type: "object",
     properties: {
@@ -111,12 +118,31 @@ export const docEditTool: ToolSpec = {
           required: ["find", "replace"],
         },
       },
+      append: { type: "string", description: "Markdown added at the end of the doc, after any edits: the next part of a doc you're writing" },
       title: { type: "string", description: "A new title, if it changes" },
       note: { type: "string", description: "What changed, in a few words" },
     },
-    required: ["id", "edits"],
+    required: ["id"],
   },
 };
+
+/**
+ * In the system prompt for models whose tool calls arrive whole (xAI sends a call in one piece once it's done,
+ * https://docs.x.ai/docs/guides/function-calling), so a doc_write would show nothing until its last word. Their
+ * text streams, so they write the doc there, and `sush_core::providers::doc_text` turns it into a streaming doc_write.
+ */
+export const DOC_AS_TEXT =
+  "Writing a doc: your tool calls only reach the user once complete, but your text streams, so write a new doc in your " +
+  "reply instead of calling doc_write. Put <doc id=\"short-kebab-slug\" title=\"The Title\"> on a line of its own, then the " +
+  "doc's Markdown (without the title), then </doc> on a line of its own. The app makes it the doc, shown to the user as " +
+  "you write, exactly as a doc_write call would, and you get doc_write's result. Before the tag write at most one short " +
+  "line, and never repeat the doc in the chat. A full rewrite the user asks for goes the same way, with the same id. " +
+  "To add to the end of an existing doc (a section, references), write <doc id=\"its-slug\" append> on a line of its " +
+  "own, the new Markdown, then </doc>: that's doc_edit with `append`, also shown as you write. Other changes to an " +
+  "existing doc (fixing or replacing text) go through doc_edit's `edits`.";
+
+/** Whether a model writes docs in its text (`doc_text::applies` in sush-core: keep in step). */
+export const docsAsText = (model: string) => /(^|\/)grok-/i.test(model);
 
 export const docTools = [docWriteTool, docReadTool, docEditTool];
 
@@ -264,31 +290,87 @@ export interface DocCall {
   title: string;
   icon?: string;
   content: string;
+  /** A `doc_edit` call: its edits and appended text so far (`content` is then empty). */
+  edit?: DocEdit;
+  /** Where in `content` Sush is working, when it's known (an edit's preview). */
+  active?: Range;
+}
+
+export interface DocEdit {
+  edits: { find?: string; replace?: string; all?: boolean }[];
+  append?: string;
 }
 
 export interface DocCalls {
   byCall: Map<string, DocCall>;
   /** Each doc's newest write in this chat. */
   latest: Map<string, DocCall>;
+  /** Each doc's `doc_edit` call while it streams in. */
+  editing: Map<string, DocCall>;
+  /** Every `doc_read` call whose doc is known, by call id (`streaming` while it runs). */
+  reads: Map<string, DocReadCall>;
+  /** Docs a `doc_read` is reading right now. */
+  reading: Set<string>;
+}
+
+/** A `doc_read` call. */
+export interface DocReadCall {
+  docId: string;
+  callId: string;
+  streaming: boolean;
+  read: true;
 }
 
 const str = (v: unknown) => (typeof v === "string" ? v : undefined);
 
-/** Every `doc_write` call in a thread. Failed calls aren't shown. */
+/** Every `doc_write`, `doc_edit` and `doc_read` call in a thread. Failed calls aren't shown. */
 export function docCalls(threadId: string, messages: SushUIMessage[]): DocCalls {
   const byCall = new Map<string, DocCall>();
   const latest = new Map<string, DocCall>();
+  const editing = new Map<string, DocCall>();
+  const reads = new Map<string, DocReadCall>();
+  const reading = new Set<string>();
   for (const m of messages) {
     for (const p of m.parts) {
-      if (p.type !== "dynamic-tool" || p.toolName !== DOC_WRITE || p.state === "output-error") continue;
+      if (p.type !== "dynamic-tool" || !DOC_TOOL_NAMES.has(p.toolName) || p.state === "output-error") continue;
       // Streaming input is parsed as it arrives, so any field may still be missing.
       const input = (p.input ?? {}) as Record<string, unknown>;
       const slug = str(input.id);
+      const streaming = p.state === "input-streaming" || p.state === "input-available";
+      if (p.toolName === DOC_READ) {
+        if (!slug) continue;
+        const read: DocReadCall = { docId: docId(threadId, slug), callId: p.toolCallId, streaming, read: true };
+        reads.set(p.toolCallId, read);
+        if (streaming) reading.add(read.docId);
+        else reading.delete(read.docId);
+        continue;
+      }
+      if (p.toolName === DOC_EDIT) {
+        // Until its `id` has arrived, an edit can't be placed on its doc.
+        if (!slug) continue;
+        const edits = Array.isArray(input.edits) ? (input.edits as unknown[]).filter((e): e is Record<string, unknown> => !!e && typeof e === "object") : [];
+        const call: DocCall = {
+          docId: docId(threadId, slug),
+          callId: p.toolCallId,
+          streaming,
+          title: str(input.title)?.trim() ?? "",
+          content: "",
+          edit: {
+            edits: edits.map((e) => ({ find: str(e.find), replace: str(e.replace), all: e.all === true })),
+            append: str(input.append),
+          },
+        };
+        byCall.set(p.toolCallId, call);
+        if (streaming) editing.set(call.docId, call);
+        else editing.delete(call.docId);
+        continue;
+      }
       const call: DocCall = {
         docId: docId(threadId, slug || p.toolCallId),
         callId: p.toolCallId,
-        streaming: p.state === "input-streaming" || p.state === "input-available",
-        title: str(input.title)?.trim() || "Untitled",
+        streaming,
+        // Empty until it streams in: the panel draws a placeholder meanwhile.
+        title: str(input.title)?.trim() ?? "",
         icon: str(input.icon),
         content: str(input.content) ?? "",
       };
@@ -296,7 +378,58 @@ export function docCalls(threadId: string, messages: SushUIMessage[]): DocCalls 
       latest.set(call.docId, call);
     }
   }
-  return { byCall, latest };
+  return { byCall, latest, editing, reads, reading };
+}
+
+/**
+ * The doc as an edit still streaming in will leave it, as far as it has come: each edit whose `find` is
+ * complete (its `replace` has started) applied with the replacement so far, then the appended text.
+ * Rust applies the finished call (`docs::apply_tool`); this is only what the panel shows meanwhile.
+ */
+export function editPreview(content: string, edit: DocEdit): { content: string; active?: Range } {
+  let out = content;
+  let active: Range | undefined;
+  for (const e of edit.edits) {
+    if (!e.find || e.replace === undefined) continue;
+    const at = out.indexOf(e.find);
+    if (at < 0) continue;
+    out = e.all ? out.split(e.find).join(e.replace) : out.slice(0, at) + e.replace + out.slice(at + e.find.length);
+    // The newest edit is the one being written; its first replacement marks it.
+    active = [at, at + e.replace.length];
+  }
+  const more = edit.append?.trim();
+  if (!more) return { content: out, active };
+  const base = `${out.trimEnd()}\n\n`;
+  return { content: base + more, active: [base.length, base.length + more.length] };
+}
+
+/** A span of a doc's Markdown, `[start, end)`. */
+export type Range = [number, number];
+
+/** The part of a doc being written that's still coming in: its last section, or its last paragraph when that's shorter. */
+export function writingRange(content: string): Range | undefined {
+  const end = content.trimEnd().length;
+  if (!end) return undefined;
+  const heading = content.lastIndexOf("\n#", end - 1);
+  const paragraph = content.lastIndexOf("\n\n", end - 1);
+  // A section that's grown long marks only its last paragraph.
+  const start = heading >= 0 && end - heading < 1200 ? heading + 1 : paragraph >= 0 ? paragraph + 2 : 0;
+  return [start, end];
+}
+
+/**
+ * `content` cut into what comes before the active span, the span widened to whole blocks (blank-line
+ * bounded, so Markdown isn't split mid-paragraph), and what follows. Null when it can't be cut cleanly:
+ * inside a code block, which a blank line doesn't end.
+ */
+export function splitActive(content: string, [start, end]: Range): [string, string, string] | null {
+  const from = content.lastIndexOf("\n\n", Math.max(0, start - 1));
+  const s = start === 0 || from < 0 ? 0 : from + 2;
+  const to = content.indexOf("\n\n", Math.max(s, end - 1));
+  const e = to < 0 ? content.length : to;
+  const fences = (text: string) => (text.match(/^```/gm) ?? []).length;
+  if (fences(content.slice(0, s)) % 2 || fences(content.slice(0, e)) % 2) return null;
+  return [content.slice(0, s), content.slice(s, e), content.slice(e)];
 }
 
 // --- the open doc ---------------------------------------------------------------------
@@ -340,14 +473,25 @@ export function setDocExpanded(threadId: string, expanded: boolean) {
 
 /** Calls the panel already opened for, so closing it while a doc streams keeps it closed. */
 const autoOpened = new Set<string>();
+/** Each thread's calls when the chat was first shown: older docs don't open by themselves. */
+const known = new Map<string, Set<string>>();
 
-/** Opens the panel the first time a call starts writing a doc. */
-export function autoOpenDoc(threadId: string, call: DocCall) {
-  // It would cover the chat; the card opens it.
-  if (isPhone()) return;
-  if (!call.streaming || autoOpened.has(call.callId)) return;
-  autoOpened.add(call.callId);
-  openDoc(threadId, call.docId, call.callId);
+/**
+ * Opens the panel the first time a call starts writing, editing or reading a doc. A call that arrives already
+ * complete (xAI sends a tool call whole, so it's never seen streaming) opens it too, when it's new since the chat was shown.
+ */
+export function autoOpenDocs(threadId: string, calls: Iterable<Pick<DocCall, "docId" | "callId" | "streaming"> & { read?: boolean }>) {
+  let seen = known.get(threadId);
+  const first = !seen;
+  if (!seen) known.set(threadId, (seen = new Set()));
+  for (const call of calls) {
+    const fresh = !first && !seen.has(call.callId);
+    seen.add(call.callId);
+    // It would cover the chat; the card opens it. A read of a doc that isn't kept here has nothing to show.
+    if (isPhone() || autoOpened.has(call.callId) || !(call.streaming || fresh) || (call.read && !getDoc(call.docId))) continue;
+    autoOpened.add(call.callId);
+    openDoc(threadId, call.docId, call.callId);
+  }
 }
 
 // --- reading and sharing --------------------------------------------------------------

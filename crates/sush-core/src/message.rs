@@ -120,6 +120,11 @@ pub struct ChatRequest {
     /// the model accepts (`lib/reasoning.ts`).
     #[serde(default)]
     pub effort: Option<Effort>,
+    /// Names the conversation so the provider can route its requests to where
+    /// the prefix is already cached (xAI's `x-grok-conv-id`, OpenAI's
+    /// `prompt_cache_key`). Stable for a thread; None for one-shot calls.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_key: Option<String>,
 }
 
 /// The levels both wire formats share. "Off" is `thinking: false`, not a level.
