@@ -19,6 +19,7 @@ import {
   GitMergeIcon,
   GitPullRequestIcon,
   GlobeIcon,
+  ChevronDownIcon,
   ImageIcon,
   KeyboardIcon,
   LocateFixedIcon,
@@ -1168,13 +1169,34 @@ export function WebActivityPart({ activity, pending = false }: { activity: WebAc
       : activity.name === "web_fetch"
         ? `${pending ? "Reading" : "Read"} ${input.url ? hostname(input.url) : "a page"}`
         : `Ran ${activity.name}`;
+  // Its pages fold under the line, so a reply with several searches reads as a few lines, not rows of chips.
+  const [open, setOpen] = useState(false);
+  const count = activity.sources.length;
+  const header = (
+    <>
+      <GlobeIcon className="size-4 shrink-0" />
+      <span className="min-w-0 truncate text-left">{what}</span>
+    </>
+  );
   return (
     <div className="space-y-2 text-sm">
-      <div className="flex items-center gap-1.5 text-muted-foreground">
-        <GlobeIcon className="size-4 shrink-0" />
-        <span className="line-clamp-1">{what}</span>
-      </div>
-      {activity.sources.length > 0 && (
+      {count > 0 ? (
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          aria-expanded={open}
+          className="group/web flex max-w-full items-center gap-1.5 text-muted-foreground transition-colors hover:text-foreground"
+        >
+          {header}
+          <span className="shrink-0 rounded-full bg-muted px-1.5 py-px text-[11px] leading-4 tabular-nums">
+            {count} {count === 1 ? "result" : "results"}
+          </span>
+          <ChevronDownIcon className={cn("size-3.5 shrink-0 opacity-60 transition-transform", open && "rotate-180")} />
+        </button>
+      ) : (
+        <div className="flex items-center gap-1.5 text-muted-foreground">{header}</div>
+      )}
+      {open && count > 0 && (
         <div className="flex flex-wrap gap-1.5 pl-5.5">
           {activity.sources.slice(0, 8).map((s) => (
             <button

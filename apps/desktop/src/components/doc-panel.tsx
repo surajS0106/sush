@@ -20,6 +20,7 @@ import {
   Share2Icon,
   XIcon,
 } from "lucide-react";
+import { motion, useIsPresent, useReducedMotion } from "motion/react";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { MessageResponse } from "@/components/ai-elements/message";
@@ -154,10 +155,20 @@ export function DocCard({ threadId, part, call }: { threadId: string; part: Dyna
 
   return (
     // Only a card that's being written plays its entrance, not every one in a reopened chat.
-    <div className={cn("flex items-center gap-3 rounded-2xl border bg-card p-2.5 pr-3", call.streaming && "doc-card-in")}>
+    // The whole card opens the doc; the icon and the button are its keyboard targets.
+    <div
+      onClick={() => openDoc(threadId, call.docId, call.callId)}
+      className={cn(
+        "flex cursor-pointer items-center gap-3 rounded-2xl border bg-card p-2.5 pr-3 transition-colors hover:bg-accent/40",
+        call.streaming && "doc-card-in",
+      )}
+    >
       <button
         type="button"
-        onClick={() => openDoc(threadId, call.docId, call.callId)}
+        onClick={(e) => {
+          e.stopPropagation();
+          openDoc(threadId, call.docId, call.callId);
+        }}
         aria-label={`Open ${title || "the doc"}`}
         className={cn(
           "relative flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted text-xl outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
@@ -172,7 +183,11 @@ export function DocCard({ threadId, part, call }: { threadId: string; part: Dyna
       </div>
       <Button
         variant="secondary"
-        onClick={() => (shown ? closeDoc(threadId) : openDoc(threadId, call.docId, call.callId))}
+        onClick={(e) => {
+          e.stopPropagation();
+          if (shown) closeDoc(threadId);
+          else openDoc(threadId, call.docId, call.callId);
+        }}
         className="min-w-16"
       >
         {shown ? "Hide" : "Open"}
@@ -660,12 +675,21 @@ const READ_SHOWN_MS = 1100;
 /** How long a finished write waits for the stored doc before the panel stops waiting. */
 const SETTLE_MS = 4000;
 
+// A drawer's glide: quick to start, long to settle, no bounce. The chat beside it glides on the same curve.
+export const DRAWER = { type: "tween", duration: 0.42, ease: [0.32, 0.72, 0, 1] } as const;
+
 export function DocPanel({ threadId, docId, call, editing, reading }: DocPanelProps) {
   const state = useDocPanel(threadId);
   const doc = useDoc(docId);
   const { panel: width } = useLayout();
   const ref = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
+  const reduceMotion = useReducedMotion();
+  // Closing: the width it had as it left, which it keeps while it slides out of the layout.
+  const isPresent = useIsPresent();
+  const leftAt = useRef<number | null>(null);
+  if (!isPresent && leftAt.current === null) leftAt.current = ref.current?.offsetWidth ?? null;
+  const leaving = !isPresent ? leftAt.current : null;
   const expanded = !!state?.expanded;
   // An edit in progress shows as the doc with the edits so far, read-only like a doc being written.
   const writing = useMemo(() => {
@@ -716,15 +740,24 @@ export function DocPanel({ threadId, docId, call, editing, reading }: DocPanelPr
   const title = writing?.title || doc?.title || "Doc";
 
   return (
-    <aside
+    // Opens and closes like a drawer, by transform only, so nothing reflows while it moves. On open it
+    // takes its room at once and slides in over it; on close it leaves the layout at once (pinned to the
+    // right edge at the width it had) and slides out over the chat. Either way the chat changes width a
+    // single time, as the drawer starts, and glides to its new place alongside it (WorkspaceFrame).
+    <motion.aside
       ref={ref}
       aria-label={`${title} doc`}
+      initial={reduceMotion ? { opacity: 0 } : { x: "100%" }}
+      animate={reduceMotion ? { opacity: 1 } : { x: 0 }}
+      exit={reduceMotion ? { opacity: 0 } : { x: "100%" }}
+      transition={reduceMotion ? { duration: 0.15 } : DRAWER}
       className={cn(
-        "side-panel doc-panel-in relative flex min-w-[320px] shrink-0 flex-col p-2",
+        "side-panel relative flex min-w-[320px] shrink-0 flex-col p-2",
         expanded ? "flex-1" : "max-w-[calc(100%-360px)] pl-0",
         !expanded && width === null && "w-[56%] max-w-[min(1100px,calc(100%-360px))]",
+        leaving && "pointer-events-none absolute! inset-y-0 right-0 z-10 max-w-none!",
       )}
-      style={expanded || width === null ? undefined : { width }}
+      style={leaving ? { width: leaving } : expanded || width === null ? undefined : { width }}
     >
       <BackCloses onBack={() => closeDoc(threadId)} />
       {!expanded && (
@@ -775,6 +808,6 @@ export function DocPanel({ threadId, docId, call, editing, reading }: DocPanelPr
           scrollRef={scroller}
         />
       </section>
-    </aside>
+    </motion.aside>
   );
 }

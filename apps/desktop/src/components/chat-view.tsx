@@ -20,7 +20,8 @@ import {
   WrenchIcon,
   XIcon,
 } from "lucide-react";
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { AnimatePresence, useReducedMotion } from "motion/react";
+import { isValidElement, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import {
@@ -53,7 +54,7 @@ import { ControlBanner } from "@/components/control-banner";
 import { FileChanges } from "@/components/file-changes";
 import { SessionOptions } from "@/components/session-options";
 import { DeckCard, SlidesPanel } from "@/components/slides-panel";
-import { DocCard, DocPanel, DocQuote, DocReadRow } from "@/components/doc-panel";
+import { DocCard, DocPanel, DocQuote, DocReadRow, DRAWER } from "@/components/doc-panel";
 import { UsageHeatmap } from "@/components/usage-heatmap";
 import { CoworkPanel } from "@/components/workspace-panel";
 import { Mascot } from "@/components/mascot";
@@ -239,15 +240,15 @@ export function ChatView({ conversation, catalog, hasProviders, onOpenSettings, 
   const filePanel = useFilePanel(id);
   const openFileVersions = filePanel ? wordFiles.byName.get(filePanel.key) : undefined;
   const panel = filePanel && openFileVersions ? (
-    <FilePanel threadId={id} versions={openFileVersions} />
+    <FilePanel key="file" threadId={id} versions={openFileVersions} />
   ) : docPanel && openDocId ? (
-    <DocPanel threadId={id} docId={openDocId} call={docs.latest.get(openDocId) ?? (panelCall?.edit ? undefined : panelCall)} editing={docs.editing.get(openDocId)} reading={docs.reading.has(openDocId)} />
+    <DocPanel key="doc" threadId={id} docId={openDocId} call={docs.latest.get(openDocId) ?? (panelCall?.edit ? undefined : panelCall)} editing={docs.editing.get(openDocId)} reading={docs.reading.has(openDocId)} />
   ) : openDeck ? (
-    <SlidesPanel threadId={id} deck={openDeck} busy={busy} />
+    <SlidesPanel key="deck" threadId={id} deck={openDeck} busy={busy} />
   ) : workspace ? (
-    <CoworkPanel workspace={workspace} changed={changedPaths} />
+    <CoworkPanel key="cowork" workspace={workspace} changed={changedPaths} />
   ) : watching ? (
-    <SharedPanel share={watching} changed={changedPaths} />
+    <SharedPanel key="shared" share={watching} changed={changedPaths} />
   ) : null;
   const hideChat = filePanel && openFileVersions ? filePanel.expanded : docPanel ? docPanel.expanded : !!openDeck && !!deckPanel?.expanded;
 
@@ -775,11 +776,55 @@ function TranscriptResizer() {
 
 /** Puts a Cowork session's side panel beside the chat; tool cards read the workspace from here. */
 function WorkspaceFrame({ workspace, panel, hideChat, children }: WorkspaceFrameProps) {
+  const chat = useRef<HTMLDivElement>(null);
+  const reduceMotion = useReducedMotion();
+  // When the doc drawer opens or closes, the chat takes its new width at once (it never reflows while
+  // the drawer moves) and is drawn where it was, then glides to its new place on the drawer's curve.
+  const docOpen = isValidElement(panel) && panel.key === "doc";
+  const was = useRef(docOpen);
+  const width = useRef(0);
+  // Set when the drawer opens or closes: the chat's width before, until the change it causes is seen.
+  const pending = useRef<{ from: number; until: number } | null>(null);
+  const glide = (to: number) => {
+    const p = pending.current;
+    if (!p || performance.now() > p.until) return void (pending.current = null);
+    const dx = (p.from - to) / 2; // its content is centred, so it sat half the change further over
+    if (Math.abs(dx) < 1) return;
+    pending.current = null;
+    const [x1, y1, x2, y2] = DRAWER.ease;
+    chat.current?.animate([{ transform: `translateX(${dx}px)` }, { transform: "none" }], {
+      duration: DRAWER.duration * 1000,
+      easing: `cubic-bezier(${x1}, ${y1}, ${x2}, ${y2})`,
+    });
+  };
+  useLayoutEffect(() => {
+    const el = chat.current;
+    if (!el) return;
+    // Resize observations arrive after layout and before paint, so a width change made by the drawer
+    // (now, or in the render that follows) glides from its first frame.
+    const ro = new ResizeObserver(() => {
+      glide(el.offsetWidth);
+      width.current = el.offsetWidth;
+    });
+    ro.observe(el);
+    width.current = el.offsetWidth;
+    return () => ro.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useLayoutEffect(() => {
+    if (docOpen === was.current) return;
+    was.current = docOpen;
+    if (reduceMotion || hideChat || !chat.current || !width.current) return;
+    pending.current = { from: width.current, until: performance.now() + 200 };
+    glide(chat.current.offsetWidth);
+  });
   return (
     <CurrentWorkspace.Provider value={workspace}>
-      <div className="flex min-h-0 min-w-0 flex-1">
-        <div className={cn("flex min-h-0 min-w-0 flex-1 flex-col", hideChat && "hidden")}>{children}</div>
-        {panel}
+      {/* Clips the doc drawer while it slides past the right edge; a closing drawer is pinned to this row. */}
+      <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
+        <div ref={chat} className={cn("flex min-h-0 min-w-0 flex-1 flex-col", hideChat && "hidden")}>{children}</div>
+        {/* Lets a panel with an exit animation (the doc drawer) finish it before it unmounts; the rest leave at once. */}
+        <AnimatePresence initial={false}>{panel}</AnimatePresence>
       </div>
     </CurrentWorkspace.Provider>
   );

@@ -1,8 +1,13 @@
 # Composer — Design Notes
 
-Last updated: 2026-11-16
+Last updated: 2026-11-30
 
 ## What changed
+
+### 2026-11-30
+- In the model picker's full list, a model's warning icon now shows its saved problem on hover (`title`), not only as an `aria-label` (`src/components/model-picker.tsx`). The reason (for example out of credits) was otherwise unreadable without a screen reader.
+- The thinking picker hides its label and drops its fixed `w-28` below the footer's `@sm` container width, not the window's `sm` breakpoint (`src/components/reasoning-picker.tsx`). A narrow composer shows only the bars.
+- The model pill's wrapper keeps `min-w-16` instead of `min-w-0`, so the logo and chevron always fit (`src/components/composer.tsx`).
 
 ### 2026-11-16
 - The model picker no longer lists models that can't chat: image generators (`gpt-image`, `dall-e`, `imagen`), video (`sora`), speech (`tts`, `whisper`, `transcribe`), embeddings, moderation, realtime and the legacy completion bases. `useProviders` filters each provider's `/models` list through `isChatModel` (`src/hooks/use-providers.ts`). Settings → Images and Speech call `listModels` themselves and still see every model.
@@ -31,9 +36,12 @@ Changing effort resized the pill and shifted its neighbours in the footer. A con
 
 Providers' `/models` endpoints return every model on the account, so an OpenAI key listed `gpt-image-*` beside the chat models. Picking one sent the chat request to an endpoint that rejects it, and the message got no reply. Filtering by id keeps those models out of the chat picker without hiding them from the settings pages that need them. The trade-off is a name-based list: a new non-chat family with an unfamiliar name still shows until it is added, and a chat model whose id happened to contain one of the tokens would be hidden. Tokens only match as whole id segments, so `gemini-2.5-flash-image`, which can chat, stays listed.
 
+A composer in a side panel or a narrow window section is narrow even when the window is wide. The thinking picker went by the window's width, so it kept its 7rem "Medium" label while the model pill, the only control allowed to shrink, collapsed to nothing, and the logo, chevron and effort bars drew over each other. Going by the footer's own width matches the model picker, which already hides its provider name by container query. The trade-off is that a narrow composer names the effort only through bar count, colour and the hover slider.
+
 ## What makes it stand out
 
 - Search ignores collapsed state, so typing finds a model in any provider without opening its group first.
+- Every footer control sizes by the footer's container width (`@sm`, `@md`), so the footer lays out the same in a side panel as in a narrow window, and the model pill keeps a floor wide enough for its logo and chevron.
 - The empty message is gated on search or a truly empty catalog. cmdk counts rendered rows, so collapsed groups would otherwise show "No models found" above a list of providers that do have models.
 - The picker keeps the footer's shared pill treatment (border, faint fill, `h-7`, set by the wrapper in `src/components/composer.tsx`) and changes only the text color, so neighbouring controls still line up.
 - The picker always shows a chosen value (or "Select model"), so it now reads like a filled-in field instead of matching the muted icon-only controls such as the idle mic button.

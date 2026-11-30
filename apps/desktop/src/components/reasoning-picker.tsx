@@ -106,13 +106,14 @@ export function ReasoningPicker({ catalog, target }: { catalog: ProviderModels[]
   return (
     <div
       className={cn(
-        "group/think relative flex h-8 items-center justify-between rounded-full pl-2 text-[13px] sm:w-28 text-muted-foreground transition-colors hover:text-foreground",
+        "group/think relative flex h-8 items-center justify-between rounded-full pl-2 text-[13px] @sm:w-28 text-muted-foreground transition-colors hover:text-foreground",
         disabled && "opacity-50",
       )}
       title={caps.note}
     >
       {toggle}
-      <span className="hidden whitespace-nowrap pl-1.5 pr-2 sm:inline">{label}</span>
+      {/* By the composer's width, not the window's: a narrow composer shows only the bars. */}
+      <span className="hidden whitespace-nowrap pl-1.5 pr-2 @sm:inline">{label}</span>
 
       <div
         data-hover-overlay

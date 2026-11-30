@@ -31,7 +31,13 @@ export interface Release {
 export const UNRELEASED_SUMMARY = "";
 
 /** Landed since the last release: the notes of the version main is building (`__APP_VERSION__`). */
-export const UNRELEASED: Change[] = [];
+export const UNRELEASED: Change[] = [
+  { kind: "new", title: "Gmail and Odoo", text: "Gmail and Odoo are now in Connectors. Gmail signs in with an OAuth client from your own Google Cloud project. Odoo connects to your own database with an API key." },
+  { kind: "improved", text: "Docs open and close like a drawer: the panel slides in from the edge as the chat makes room, and slides back out when you close it. Click anywhere on a doc's card in the chat to open it." },
+  { kind: "improved", text: "Web searches take less room: each one is a single line with its result count, and its pages show when you click it. A line of bare citation numbers at the end of a reply is gone, since the sources list below already names them." },
+  { kind: "improved", text: "Asking Sush on the CRM page costs much less: it sends only what the CRM needs, and loads web search, mail and calendar when a task calls for them." },
+  { kind: "fixed", text: "The chat box's buttons no longer overlap in a narrow window or side panel: the thinking control shrinks to its bars and the model keeps room for its logo." },
+];
 
 /** Released versions, newest first. */
 const RELEASED: Release[] = [

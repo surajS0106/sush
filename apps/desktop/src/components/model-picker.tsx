@@ -392,7 +392,12 @@ export function ModelPicker({ catalog: all, value, onChange, onPickImageModel, d
                             <Logo className="text-foreground/80" src={modelLogo(m.id) ?? pLogo} />
                             <ModelSelectorName>{name}</ModelSelectorName>
                             {name !== m.id && <span className="truncate text-xs text-muted-foreground">{m.id}</span>}
-                            {problem && <TriangleAlertIcon className="size-3.5 shrink-0 text-coral" aria-label={problem} />}
+                            {/* The reason shows on hover too, not only to screen readers. */}
+                            {problem && (
+                              <span title={problem} className="flex shrink-0">
+                                <TriangleAlertIcon className="size-3.5 text-coral" aria-label={problem} />
+                              </span>
+                            )}
                             {/* The check's slot is always kept, so a row's chip doesn't shift when it's picked. */}
                     <CheckIcon
                       className={cn("size-4 shrink-0 text-brand", !selected && "invisible")}

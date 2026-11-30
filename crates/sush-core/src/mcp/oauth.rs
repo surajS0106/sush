@@ -247,6 +247,7 @@ pub fn random_token() -> String {
 pub fn authorize_url(server: &AuthServer, client: &OAuthClient, redirect_uri: &str, pkce: &Pkce, state: &str) -> Result<String, OAuthError> {
     let mut url = Url::parse(&server.authorization_endpoint)
         .map_err(|e| OAuthError::Unsupported(format!("bad authorization endpoint: {e}")))?;
+    let google = url.host_str() == Some("accounts.google.com");
     {
         let mut q = url.query_pairs_mut();
         q.append_pair("response_type", "code")
@@ -258,6 +259,11 @@ pub fn authorize_url(server: &AuthServer, client: &OAuthClient, redirect_uri: &s
             .append_pair("resource", &server.resource);
         if let Some(scope) = &server.scope {
             q.append_pair("scope", scope);
+        }
+        // Google returns a refresh token only when asked for offline access, and only on a
+        // consent screen, so without these a Gmail connector would sign out after an hour.
+        if google {
+            q.append_pair("access_type", "offline").append_pair("prompt", "consent");
         }
     }
     Ok(url.into())

@@ -968,14 +968,9 @@ button.doc-code-lang:hover, .doc-code-copy:hover { background: var(--accent); co
 .doc-reading > h2 { font-size: 1.2em; margin-top: 1.5em; }
 .doc-reading > h3 { font-size: 1.0667em; margin-top: 1.2em; }
 .doc-reading table { font-size: 14px; }
-/* Docs opening and filling in (doc-panel.tsx). The panel slides in from the right; the editor fades in
+/* Docs filling in (doc-panel.tsx; the panel's drawer motion is there too, in motion). The editor fades in
    over the read-only page it takes over from; placeholder lines shimmer until text arrives; and while
    Sush reads a doc, a soft band passes down the page. */
-@keyframes doc-panel-in {
-  from { opacity: 0; transform: translateX(28px); }
-  to { opacity: 1; transform: none; }
-}
-.doc-panel-in { animation: doc-panel-in 380ms cubic-bezier(0.22, 1, 0.36, 1) both; }
 @keyframes doc-fade-in {
   from { opacity: 0; transform: translateY(4px); }
   to { opacity: 1; transform: none; }
@@ -1058,7 +1053,7 @@ button.doc-code-lang:hover, .doc-code-copy:hover { background: var(--accent); co
   to { background-position: 0 calc(100% + 320px); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .doc-panel-in, .doc-fade-in, .doc-editor-in, .doc-card-in, .doc-skeleton { animation: none; }
+  .doc-fade-in, .doc-editor-in, .doc-card-in, .doc-skeleton { animation: none; }
   .doc-skel, .doc-card-writing::after, .doc-shimmer-text, .doc-scan { animation: none; }
   .doc-shimmer-text { color: var(--muted-foreground); background: none; }
   [data-sd-animate] { animation: none; }

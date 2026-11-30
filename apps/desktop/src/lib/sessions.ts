@@ -24,7 +24,7 @@ import type { FileUIPart } from "ai";
 import { useMemo, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 
-import { buildContext, CRM_UNDEFERRED, notebookContext, runTool, runTools, setToolRunning, type ToolResult } from "@/lib/agent";
+import { buildContext, CRM_UNDEFERRED, crmContext, notebookContext, runTool, runTools, setToolRunning, type ToolResult } from "@/lib/agent";
 import { budgetBlock } from "@/lib/budget";
 import { applyCrmActivities, applyCrmEvent, applyCrmGone, applyCrmRecords, applyCrmSettings, applyCrmViews, isCrmThread } from "@/lib/crm";
 import { CRM_MENTION_NOTE, mentionsCrm } from "@/lib/crm-tools";
@@ -435,7 +435,6 @@ function runConfig(id: string, messages: SushUIMessage[]): RunConfig {
     research: research.get(id) ?? false,
     incognito: !!convo?.incognito,
     project: getProject(convo?.projectId),
-    crm,
   });
   let crmMentioned = crm;
   // `/skill args` reaches the model as the skill's instructions plus the arguments,
@@ -453,6 +452,13 @@ function runConfig(id: string, messages: SushUIMessage[]): RunConfig {
     }
     if (expanded !== undefined && expanded !== text) expansions[m.id] = expanded;
   }
+  // What the button behind the latest message approved by being pressed.
+  const approved = messages.findLast((m) => m.role === "user")?.metadata?.instruction?.approves ?? [];
+  // The CRM page's chat gets the CRM's own small context, not the whole chat setup (cost).
+  if (crm) {
+    const slim = crmContext({ askUser: getAskUser(), connectors: new Set(mailAndCalendar()), mentioned: mentionedConnectors(messages) });
+    return { providerId: target.providerId, model: target.model, system: slim.system, tools: slim.tools, research: false, ...reasoning, expansions, approved };
+  }
   // Last, so the rest of the prompt stays the same prefix for every model (prompt caching).
   const asText = docsAsText(target.model) && ctx.tools.some((t) => t.name === DOC_WRITE);
   const system = asText ? `${ctx.system ?? ""}\n\n${DOC_AS_TEXT}` : (ctx.system ?? null);
@@ -462,14 +468,13 @@ function runConfig(id: string, messages: SushUIMessage[]): RunConfig {
     system,
     // A connector the user @-mentioned is offered from the start; the rest load on demand.
     tools: runTools(ctx.tools, {
-      mentioned: crm ? new Set([...mentionedConnectors(messages), ...mailAndCalendar()]) : mentionedConnectors(messages),
+      mentioned: mentionedConnectors(messages),
       offered: crmMentioned ? CRM_UNDEFERRED : undefined,
     }),
     research: ctx.research,
     ...reasoning,
     expansions,
-    // What the button behind the latest message approved by being pressed.
-    approved: messages.findLast((m) => m.role === "user")?.metadata?.instruction?.approves ?? [],
+    approved,
   };
 }
 

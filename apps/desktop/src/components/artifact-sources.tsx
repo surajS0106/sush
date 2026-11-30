@@ -55,10 +55,26 @@ async function saveArtifact(filename: string, version: Version) {
 // --- citations ---------------------------------------------------------------------
 
 const DefaultLink = defaultComponents.a;
+const DefaultParagraph = defaultComponents.p;
 
 /** Markdown overrides that render `[cite](url)` links as numbered citation markers. */
 export function citationComponents(sources: CitedSource[]): Components {
+  const sourceOf = (href: string | undefined) => sources.find((s) => sameUrl(s.url, href));
+  const open = (source: CitedSource, href?: string) => {
+    if (isPassageUrl(source.url)) return () => openPassage(href ? safeDecode(href) : source.url);
+    if (meetingOfLink(source.url) !== null) return () => openLink(source.url);
+    return undefined;
+  };
   return {
+    // A paragraph of nothing but citations (a reply ending in its sources) would read as a row of
+    // page numbers, and the source list under every cited reply already lists them, so it's dropped.
+    p: (props: ComponentProps<"p"> & ExtraProps) => {
+      const hrefs = citationOnlyHrefs(props.node);
+      if (hrefs?.some((href) => sourceOf(href))) return null;
+      if (DefaultParagraph) return <DefaultParagraph {...props} />;
+      const { node: _node, ...rest } = props;
+      return <p {...rest} />;
+    },
     a: (props: ComponentProps<"a"> & ExtraProps) => {
       // A Yammer meeting opens in Yammer, not the browser.
       if (meetingOfLink(props.href) !== null && !isCitationText(props.children)) {
@@ -77,15 +93,28 @@ export function citationComponents(sources: CitedSource[]): Components {
         );
       }
       if (!isCitationText(props.children)) return DefaultLink ? <DefaultLink {...props} /> : <a {...props} />;
-      const source = sources.find((s) => sameUrl(s.url, props.href));
+      const source = sourceOf(props.href);
       if (!source) return null;
       // A notebook passage opens in the notebook's viewer, highlighting the words this citation quotes.
-      const href = props.href ? safeDecode(props.href) : "";
-      if (isPassageUrl(source.url)) return <Citation n={source.n} title={source.title} onOpen={() => openPassage(href || source.url)} />;
-      if (meetingOfLink(source.url) !== null) return <Citation n={source.n} title={source.title} onOpen={() => openLink(source.url)} />;
-      return <Citation n={source.n} title={source.title} />;
+      return <Citation n={source.n} title={source.title} onOpen={open(source, props.href)} />;
     },
   };
+}
+
+type HastNode = { type: string; tagName?: string; value?: string; properties?: { href?: unknown }; children?: HastNode[] };
+
+/** The citation links of a paragraph made only of citations (and the spaces or commas between them), else null. */
+function citationOnlyHrefs(node: unknown): string[] | null {
+  const children = (node as HastNode | undefined)?.children;
+  if (!children?.length) return null;
+  const hrefs: string[] = [];
+  for (const c of children) {
+    if (c.type === "text" && /^[\s,;·|]*$/.test(c.value ?? "")) continue;
+    const text = c.children?.length === 1 && c.children[0].type === "text" ? c.children[0].value : undefined;
+    if (c.type !== "element" || c.tagName !== "a" || !isCitationText(text) || typeof c.properties?.href !== "string") return null;
+    hrefs.push(c.properties.href);
+  }
+  return hrefs.length >= 2 ? hrefs : null;
 }
 
 export function CitedSourceList({ sources }: { sources: CitedSource[] }) {

@@ -256,7 +256,6 @@ export function buildContext({
   research,
   incognito = false,
   project,
-  crm = false,
 }: {
   askUser: boolean;
   research: boolean;
@@ -264,8 +263,6 @@ export function buildContext({
   incognito?: boolean;
   /** The project the chat is filed under, for its instructions. */
   project?: { name: string; instructions: string };
-  /** A chat on the CRM page: told about the CRM, and offered views. */
-  crm?: boolean;
 }): RequestContext {
   const prefs = library.prefs();
   const memory = prefs.memory && !incognito;
@@ -315,8 +312,6 @@ export function buildContext({
 
   sections.push(TODO_SECTION);
 
-  if (crm) sections.push(CRM_SECTION);
-
   const connectors = connectorTools();
   if (connectors.length > 0) {
     sections.push(
@@ -353,7 +348,6 @@ export function buildContext({
     crmReadTool,
     crmWriteTool,
     crmLogTool,
-    ...(crm ? [crmViewTool] : []),
     workflowListTool,
     workflowRunTool,
     ...(memory ? memoryTools : []),
@@ -362,6 +356,49 @@ export function buildContext({
   ];
 
   return { system: sections.join("\n\n---\n\n"), tools, research: web && research };
+}
+
+/** How to answer a question about a period in few steps: filter, don't list everything. */
+const CRM_SEARCH_TIPS =
+  "For a question about a period (deals closing this month, renewals in the next 60 days), search once with a date " +
+  "filter on the right field instead of listing every record. Read a record only when the search result lacks what you need.";
+
+/** Web search and fetch on the CRM page: listed by name, loaded only when a task needs them (enriching a company). */
+const CRM_LAZY = new Set([WEB_SEARCH, WEB_FETCH]);
+
+/**
+ * A chat on the CRM page ("Ask Sush"): the CRM's instructions and tools, not the whole
+ * chat setup. Memory, past chats, skills, docs, maps and the rest stay out, so a quick
+ * question about the pipeline sends a few thousand tokens per step instead of ~13K.
+ * Web search and the `connectors` given (mail and calendar) are listed and loaded on
+ * demand; connectors in `mentioned` (@-mentioned) are offered from the start.
+ */
+export function crmContext({
+  askUser,
+  connectors,
+  mentioned,
+}: {
+  askUser: boolean;
+  connectors: ReadonlySet<string>;
+  mentioned: ReadonlySet<string>;
+}): { system: string; tools: RunTool[] } {
+  const web = library.prefs().webSearch;
+  const specs: ToolSpec[] = [
+    ...(askUser ? [askUserTool] : []),
+    crmSearchTool,
+    crmReadTool,
+    crmWriteTool,
+    crmLogTool,
+    crmViewTool,
+    ...(web ? [webSearchTool, webFetchTool] : []),
+    ...connectorTools()
+      .filter((t) => connectors.has(t.connector.id) || mentioned.has(t.connector.id))
+      .map((t) => t.spec),
+  ];
+  const tools = runTools(specs, { mentioned, offered: CRM_UNDEFERRED }).map((t) =>
+    CRM_LAZY.has(t.name) ? { ...t, deferred: true } : t,
+  );
+  return { system: `${CRM_SECTION}\n\n${CRM_SEARCH_TIPS}`, tools };
 }
 
 // --- running tools --------------------------------------------------------------

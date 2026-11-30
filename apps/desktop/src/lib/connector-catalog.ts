@@ -30,6 +30,9 @@ export interface CatalogEntry {
   color?: string;
   /** For `token` auth: where to create one, and what it needs. */
   tokenHelp?: { url: string; hint: string };
+  /** For `oauth` servers that can't register Sush by themselves: the user signs in with an OAuth
+   *  app of their own, and adding asks for its client ID first. Where to create one, and how. */
+  clientHelp?: { url: string; hint: string };
   /** The URL depends on the user's account; `url` is then only an example. */
   setup?: ConnectorSetup;
 }
@@ -165,6 +168,22 @@ export const CATALOG: CatalogEntry[] = [
     url: "http://127.0.0.1:47440/mcp",
     auth: "oauth",
     category: "Productivity",
+  },
+  {
+    id: "gmail",
+    name: "Gmail",
+    description: "Search and read your mail, draft replies and organize with labels",
+    publisher: "Google",
+    url: "https://gmailmcp.googleapis.com/mcp/v1",
+    // Google has no dynamic client registration: the user signs in with an OAuth client from
+    // their own Google Cloud project (and Google asks for offline access, sush_core::mcp::oauth).
+    auth: "oauth",
+    category: "Productivity",
+    color: "#EA4335",
+    clientHelp: {
+      url: "https://developers.google.com/workspace/gmail/api/guides/configure-mcp-server",
+      hint: "In a Google Cloud project, enable the Gmail API and Gmail MCP API, set up the OAuth consent screen, then create an OAuth client ID of type Web application.",
+    },
   },
   {
     id: "notion",
@@ -591,6 +610,31 @@ export const CATALOG: CatalogEntry[] = [
     url: "https://mcp.close.com/mcp",
     auth: "oauth",
     category: "Business",
+  },
+  {
+    id: "odoo",
+    name: "Odoo",
+    description: "Search and read records across your Odoo apps: CRM, sales, inventory, accounting and more",
+    publisher: "Odoo",
+    url: "https://<database>.odoo.com/mcp",
+    // Each database is its own server. OAuth needs an admin to allow the client first
+    // (Settings → Integrations → MCP OAuth), so an API key with the MCP scope is the default.
+    auth: "token",
+    category: "Business",
+    color: "#714B67",
+    tokenHelp: {
+      url: "https://www.odoo.com/documentation/master/applications/productivity/ai/mcp_server.html",
+      hint: "An API key from your avatar → My Preferences → Security → Create API Key, with the MCP scope. Or leave it empty and sign in with an OAuth client your admin approved, under Advanced settings.",
+    },
+    setup: {
+      host: {
+        label: "Database URL",
+        placeholder: "mycompany.odoo.com",
+        hint: "The address you open Odoo at.",
+      },
+      note: "Odoo offers only the tools an admin makes available: Settings → Technical → Server Actions, Usage tab, Available in MCP.",
+      servers: [{ id: "mcp", label: "Odoo", description: "Your database's MCP server", path: "/mcp", fields: [] }],
+    },
   },
   {
     id: "webflow",

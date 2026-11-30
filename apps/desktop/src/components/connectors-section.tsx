@@ -258,12 +258,14 @@ function RemoteEditor({
   const setup = entry?.setup && edit.setup ? entry.setup : undefined;
   const url = setup ? (setupUrl(setup, edit.setup!) ?? "") : edit.url;
   const tokenOnly = entry?.auth === "token" && !setup;
+  // Servers that can't register Sush (Gmail) sign in only with the user's own OAuth app.
+  const ownClient = !!entry?.clientHelp && !setup;
   const [advanced, setAdvanced] = useState(!!(edit.clientId || (!entry && edit.id)));
   const [saving, setSaving] = useState(false);
   // Credentials are bound to the URL, so a new one needs a token (or, with a setup, a client to sign in with).
   const hasSaved = !!edit.id && url === edit.savedUrl;
-  const credentialed = hasSaved || !!edit.token.trim() || (!!setup && !!edit.clientId.trim());
-  const canSave = !!edit.name.trim() && validUrl(url) && (!(tokenOnly || setup) || credentialed);
+  const credentialed = hasSaved || !!edit.token.trim() || ((!!setup || ownClient) && !!edit.clientId.trim());
+  const canSave = !!edit.name.trim() && validUrl(url) && (!(tokenOnly || setup || ownClient) || credentialed);
 
   const save = async () => {
     setSaving(true);
@@ -273,7 +275,7 @@ function RemoteEditor({
       // A fresh token replaces whatever the running session was using.
       if (edit.token) void connect(saved);
       // No token: sign in through the browser with the user's own OAuth app.
-      else if (setup && edit.clientId.trim() && !hasSaved) void signIn(saved);
+      else if ((setup || ownClient) && edit.clientId.trim() && !hasSaved) void signIn(saved);
     } catch (e) {
       toast.error(errorMessage(e));
     } finally {
@@ -341,7 +343,41 @@ function RemoteEditor({
           </Button>
         </Field>
       )}
-      {!tokenOnly && (
+      {ownClient && (
+        <>
+          <p className="text-xs text-muted-foreground">
+            {entry!.name} signs you in with an OAuth app you create. {entry!.clientHelp!.hint} Register{" "}
+            <code className="text-foreground">{CUSTOM_CLIENT_REDIRECT}</code> as its redirect URL.{" "}
+            <Button
+              variant="link"
+              size="sm"
+              className="h-auto px-0 text-xs"
+              onClick={() => void openUrl(entry!.clientHelp!.url)}
+            >
+              How to set it up <ExternalLinkIcon />
+            </Button>
+          </p>
+          <Field label="OAuth client ID">
+            <Input
+              value={edit.clientId}
+              onChange={(e) => onChange({ ...edit, clientId: e.target.value })}
+              placeholder="1234567890-abc.apps.googleusercontent.com"
+              className="font-mono"
+              autoFocus
+            />
+          </Field>
+          <Field label="OAuth client secret" hint="Stored in your system’s credential manager.">
+            <Input
+              type="password"
+              value={edit.clientSecret}
+              onChange={(e) => onChange({ ...edit, clientSecret: e.target.value })}
+              placeholder={edit.id ? "Unchanged" : ""}
+              className="font-mono"
+            />
+          </Field>
+        </>
+      )}
+      {!tokenOnly && !ownClient && (
         <Collapsible open={advanced} onOpenChange={setAdvanced}>
           <CollapsibleTrigger className="flex items-center gap-1 text-sm font-medium text-muted-foreground hover:text-foreground">
             <ChevronDownIcon className={cn("size-4 transition-transform", !advanced && "-rotate-90")} /> Advanced
@@ -420,7 +456,7 @@ function SetupFields({
           autoFocus
         />
       </Field>
-      <Field label="Server" hint={server.description}>
+      {setup.servers.length > 1 && <Field label="Server" hint={server.description}>
         <Select value={server.id} onValueChange={(id) => onChange({ ...values, server: id })}>
           <SelectTrigger className="w-full">
             <SelectValue />
@@ -433,7 +469,7 @@ function SetupFields({
             ))}
           </SelectContent>
         </Select>
-      </Field>
+      </Field>}
       {server.fields.length > 0 && (
         <div className="grid gap-3 sm:grid-cols-2">
           {server.fields.map((f) => (
@@ -805,7 +841,7 @@ function Connectors() {
       setEditing({ ...newRemote(), name: entry.name, catalogId: entry.id, setup: blankSetup(entry.setup) });
       return;
     }
-    if (entry.auth === "token") {
+    if (entry.auth === "token" || entry.clientHelp) {
       setEditing({
         ...newRemote(),
         name: entry.name,
