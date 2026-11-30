@@ -71,7 +71,7 @@ Four parts:
 
 `apps/chat-ui.tsx` is a standalone component file outside every workspace package; nothing imports it.
 
-Project skills in `.claude/skills/` cover the common multi-file workflows: `check`, `ship`, `run-app`, `add-tauri-command`, `add-agent-tool`, `add-provider`, `multiplayer` (shared sessions: protocol, intents, the next phases, testing with two instances), `swiggy` (Food and Instamart connectors, their cards and order safety), `release`, `build-dmg`.
+Project skills in `.claude/skills/` cover the common multi-file workflows: `check`, `ship`, `run-app`, `add-tauri-command`, `add-agent-tool`, `add-provider`, `multiplayer` (shared sessions: protocol, intents, the next phases, testing with two instances), `swiggy` (Food and Instamart connectors, their cards and order safety), `release`, `tag-release` (the scripted fast path: notes, wait for builds, tag, start the next version), `build-dmg`.
 
 ## Gotchas
 
