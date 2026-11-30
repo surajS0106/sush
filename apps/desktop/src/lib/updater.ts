@@ -1,10 +1,9 @@
 import { useSyncExternalStore } from "react";
 import { Channel } from "@tauri-apps/api/core";
-import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { toast } from "sonner";
 
-import { api } from "@/lib/tauri";
+import { api, type UpdateEvent } from "@/lib/tauri";
 import { isAndroid, isIOS } from "@/lib/utils";
 
 /** Where the update flow is: the sidebar shows "Upgrade now" once `available`. */
@@ -16,8 +15,8 @@ export type UpdateState =
   | { status: "installing"; version: string };
 
 let state: UpdateState = { status: "idle" };
-/** The release found: a Tauri `Update` on desktop; on Android, Rust keeps the release and this is its version. */
-let pending: Update | { version: string } | null = null;
+/** The release found. Rust keeps the release itself (`updater.rs`, or `android.rs` on Android); this is its version. */
+let pending: { version: string } | null = null;
 /** When the last check ended, so the phone's Home (which mounts often) doesn't ask GitHub every time. */
 let lastChecked = 0;
 const listeners = new Set<() => void>();
@@ -65,20 +64,18 @@ export async function checkForUpdate(quiet = false) {
 }
 
 /**
- * One plain check, as Yammer does. Only a feed that answered badly (GitHub's brief 5xx) gets a second
- * quick try; an unreachable feed fails rather than leaving "Checking…" up for a minute. The timeout
- * covers github.com's redirect plus the download from release-assets.githubusercontent.com, whose
- * connect alone can take several seconds on some networks (7.5 s seen), so 10 s was too tight.
+ * One plain check, in Rust (`update_check`), whose client gives each of a host's addresses a few
+ * seconds to connect: one of GitHub's download addresses never answers on some networks, and the
+ * plugin's own check sat on it until it timed out. Only a feed that answered badly (GitHub's brief
+ * 5xx) gets a second quick try.
  */
-const CHECK_TIMEOUT_MS = 30_000;
-
-async function checkWithRetry(): Promise<Update | null> {
+async function checkWithRetry(): Promise<{ version: string } | null> {
   try {
-    return await check({ timeout: CHECK_TIMEOUT_MS });
+    return await api.updateCheck();
   } catch (e) {
     if (!/valid release JSON/i.test(e instanceof Error ? e.message : String(e))) throw e;
     await new Promise((r) => setTimeout(r, 1000));
-    return await check({ timeout: CHECK_TIMEOUT_MS });
+    return await api.updateCheck();
   }
 }
 
@@ -96,20 +93,21 @@ export async function upgradeNow() {
     await checkForUpdate();
     if (!pending) return;
   }
-  const update = pending;
-  const version = update.version;
-  if (!("downloadAndInstall" in update)) return installOnAndroid(version);
+  const version = pending.version;
+  if (isAndroid) return installOnAndroid(version);
   let total = 0;
   let done = 0;
   set({ status: "downloading", version, percent: null });
   try {
-    await update.downloadAndInstall((e) => {
+    const events = new Channel<UpdateEvent>();
+    events.onmessage = (e) => {
       if (e.event === "Started") total = e.data.contentLength ?? 0;
       else if (e.event === "Progress") {
         done += e.data.chunkLength;
         set({ status: "downloading", version, percent: total ? Math.min(100, Math.round((done / total) * 100)) : null });
       } else if (e.event === "Finished") set({ status: "installing", version });
-    });
+    };
+    await api.updateInstall(events);
     await relaunch();
   } catch (e) {
     set({ status: "available", version });

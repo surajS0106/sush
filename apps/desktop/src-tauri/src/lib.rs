@@ -42,6 +42,8 @@ mod whisper;
 mod widgets;
 #[cfg_attr(mobile, path = "mobile/windows.rs")]
 mod windows;
+#[cfg(desktop)]
+mod updater;
 mod workspaces;
 #[cfg_attr(mobile, path = "mobile/deep_link.rs")]
 mod deep_link;
@@ -313,6 +315,10 @@ pub fn run() {
             flights::flights_locate,
             flights::flights_rates,
             location::location_read,
+            #[cfg(desktop)]
+            updater::update_check,
+            #[cfg(desktop)]
+            updater::update_install,
             #[cfg(target_os = "android")]
             android::android_bars,
             #[cfg(target_os = "android")]

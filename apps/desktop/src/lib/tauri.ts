@@ -5,6 +5,12 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 
 export type WireFormat = "openai-chat" | "anthropic-messages";
 
+/** Desktop update download progress (`updater.rs::UpdateEvent`). */
+export type UpdateEvent =
+  | { event: "Started"; data: { contentLength: number | null } }
+  | { event: "Progress"; data: { chunkLength: number } }
+  | { event: "Finished" };
+
 export type AuthKind = { type: "none" } | { type: "api-key"; header?: string | null };
 
 export interface ProviderConfig {
@@ -1763,6 +1769,10 @@ export const api = {
   /** Android: download the release the last check found and open the installer on it. */
   androidUpdateInstall: (onProgress: Channel<{ received: number; total: number }>) =>
     invoke<void>("android_update_install", { onProgress }),
+  /** Desktop: the newest release in the update feed, if it's newer than this app. */
+  updateCheck: () => invoke<{ version: string } | null>("update_check"),
+  /** Desktop: download and install the release the last check found (the app restarts after). */
+  updateInstall: (onEvent: Channel<UpdateEvent>) => invoke<void>("update_install", { onEvent }),
   whisperModelStatus: () => invoke<{ downloaded: boolean; sizeBytes: number }>("whisper_model_status"),
   whisperModelDownload: (onProgress: Channel<{ received: number; total: number }>) =>
     invoke<void>("whisper_model_download", { onProgress }),
