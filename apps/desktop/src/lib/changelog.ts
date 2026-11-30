@@ -31,7 +31,16 @@ export interface Release {
 export const UNRELEASED_SUMMARY = "";
 
 /** Landed since the last release: the notes of the version main is building (`__APP_VERSION__`). */
-export const UNRELEASED: Change[] = [];
+export const UNRELEASED: Change[] = [
+  { kind: "improved", text: "Settings → Providers is easier to read and matches the other settings pages: opening a provider checks its connection and shows how many models it offers (or why it can't connect), settings sit in Connection and Models groups with the rarely changed ones under Advanced, the base URL shows exactly where requests go, pinned models are chips, and Save stays in view at the bottom. Delete asks for a second click." },
+  { kind: "improved", text: "Connectors has category chips above the catalog (Productivity, Developer tools and the rest), so you can narrow it to one kind of connector." },
+  { kind: "fixed", text: "Switching a connector on or off no longer makes your other connectors flash “Connecting…” or hide their Sign in button for a moment." },
+  { kind: "improved", text: "Citations in docs are superscript numbers that match a numbered Sources list at the end, instead of links reading “cite”. Docs also gain Superscript and Subscript in the formatting toolbar (⌘. and ⌘,).", title: "Numbered citations in docs" },
+  { kind: "fixed", text: "A finished reply no longer gives the chat a sideways scrollbar when a doc is open beside it." },
+  { kind: "improved", text: "Every connector shows its official logo, including monday.com, Canva, Granola, Semgrep, Jam, DeepWiki, Context7, Microsoft Learn, AWS Knowledge, Attio and Close, and Gmail and Microsoft in their full colours. Logos also show in the @ menu, where some connectors had a plug." },
+  { kind: "new", text: "A Figma connector reads the design open in the Figma desktop app: frames, components, variables and code for a selection. Switch on the desktop MCP server in Figma's Dev Mode first; Connectors says how if it isn't running.", title: "Figma connector" },
+  { kind: "improved", text: "Each Connectors section shows six connectors with a “Show more” button for the rest, and “Show less” folds it again." },
+];
 
 /** Released versions, newest first. */
 const RELEASED: Release[] = [

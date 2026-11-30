@@ -1117,6 +1117,10 @@ html[data-ios] .min-h-svh { min-height: calc(100svh - env(safe-area-inset-top) -
 }
 /* A tooltip follows a hover; after a tap it would only get stuck. */
 html[data-mobile] [data-slot="tooltip-content"] { display: none; }
+/* Tooltips are `w-fit`, which shrinks to the room beside their anchor: next to a small button
+   (the doc's link toolbar) that broke "Open in new tab" after every word. As wide as the text
+   instead, still wrapping at the component's max-w-xs. */
+[data-slot="tooltip-content"] { width: max-content; }
 /* Touch-sized rows in the drawer, menus and title bar. */
 html[data-mobile] [data-sidebar="menu-button"] { min-height: 2.75rem; }
 html[data-mobile] [data-sidebar="menu-action"] { top: 50%; translate: 0 -50%; }

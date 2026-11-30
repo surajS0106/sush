@@ -1,8 +1,12 @@
 # Appearance Settings — Design Notes
 
-Last updated: 2026-11-16
+Last updated: 2026-11-30
 
 ## What changed
+
+### 2026-11-30 (accent color picker drag)
+- `startDrag` in `src/components/ui/ColorPicker.tsx` runs on pointerdown for both the saturation/brightness area and the hue slider: it calls `preventDefault()`, focuses the slider with `preventScroll`, then captures the pointer.
+- Both sliders get `select-none`. The popover as a whole does not, so the hex field stays selectable.
 
 ### 2026-11-16 (OpenDyslexic chat font)
 - Added `@fontsource/opendyslexic` (`package.json`) and imported its 400, 400 italic, 700 and 700 italic faces in `src/index.css`.
@@ -34,6 +38,8 @@ Theme switches used to cut over in one frame. `ThemeProvider` keeps `disableTran
 Choosing a theme in the sidebar account menu used to close the menu while the cross-fade ran. The view transition had already captured the open menu in its snapshot, and the menu was closed underneath. It stayed visible for the 360ms fade, then disappeared all at once. Now the menu stays open and fades with the rest of the page, and the checkmark moves to the chosen theme. This also lets people try each theme without reopening the menu. The trade-off is one extra click or Escape to close it.
 
 OpenDyslexic was added as a reading aid: its heavier letter bottoms help some readers with dyslexia tell similar letters apart. It goes through the existing chat font setting rather than a separate accessibility toggle, so it changes only the transcript, like the other fonts. It ships bundled with the app (no network font load), and it gets normal word spacing because the extra spacing is only for Plus Jakarta Sans. Only the weights the font has (regular and bold) are loaded, so semibold text falls back to the nearest of those.
+
+Dragging the accent color picker toward an edge used to highlight the text across the whole Settings page. The press started a text selection as well as the drag, and once the pointer left the slider the selection kept growing. Cancelling the press's default stops the selection from starting. It also stops the browser from focusing the slider, so the slider now takes focus itself to keep arrow keys working after a drag.
 
 ## What makes it stand out
 

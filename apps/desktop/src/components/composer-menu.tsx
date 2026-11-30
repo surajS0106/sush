@@ -10,7 +10,6 @@ import {
   MessageCircleQuestionMarkIcon,
   PaletteIcon,
   PaperclipIcon,
-  PlugIcon,
   PlusIcon,
   ScrollTextIcon,
   SettingsIcon,
@@ -37,7 +36,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuShortcut,
 } from "@/components/ui/dropdown-menu";
-import { brandLogo, catalogEntry, connectorIcon } from "@/lib/connector-catalog";
+import { ConnectorMark } from "@/components/connector-mark";
 import {
   availableConnectors,
   availableDesignSystems,
@@ -251,31 +250,6 @@ export function useComposerSpan() {
     setGeo({ width: box.width, alignOffset: box.left - at.left, sideOffset: at.top - box.top + 8 });
   };
   return { anchor, geo, measure };
-}
-
-/** A connector's own logo: full colour where it ships one, else its mark in the brand colour, else a plug. */
-export function ConnectorMark({
-  connector,
-  className = "size-4",
-}: {
-  connector: Parameters<typeof connectorIcon>[0];
-  className?: string;
-}) {
-  const brand = brandLogo(connector);
-  if (brand) return <img src={brand} alt="" className={cn("shrink-0 rounded-[20%] object-cover", className)} />;
-  const src = connectorIcon(connector);
-  if (!src) return <PlugIcon className={className} />;
-  return (
-    <span
-      aria-hidden
-      className={cn("shrink-0 bg-current", className)}
-      style={{
-        backgroundColor: catalogEntry(connector.catalogId)?.color,
-        mask: `url("${src}") center / contain no-repeat`,
-        WebkitMask: `url("${src}") center / contain no-repeat`,
-      }}
-    />
-  );
 }
 
 /** A group heading, as in the slash-command picker. */

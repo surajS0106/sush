@@ -1,12 +1,11 @@
 // The `@` connector picker above the composer: lists active connectors while the
 // user types `@name`, and inserts `@name ` on pick (see lib/mentions.ts).
 
-import { PlugIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
-import { catalogEntry, connectorIcon } from "@/lib/connector-catalog";
 import { useConnectors, useConnectorStatus, usePlugins, type Connector } from "@/lib/library";
 import { mentionables, mentionName, mentionQuery } from "@/lib/mentions";
+import { ConnectorMark } from "@/components/connector-mark";
 import { FollowHighlight } from "@/components/ui/motion-highlight";
 import { cn } from "@/lib/utils";
 
@@ -121,7 +120,7 @@ export function MentionMenu({ connectors, active, onHover, onPick }: MentionMenu
               i === active && "text-accent-foreground",
             )}
           >
-            <ConnectorGlyph connector={c} />
+            <ConnectorMark connector={c} />
             <span className="font-medium">@{mentionName(c)}</span>
             <span className="truncate text-xs text-muted-foreground">{c.name}</span>
             {note && <span className="ml-auto shrink-0 text-xs text-muted-foreground">{note}</span>}
@@ -132,19 +131,3 @@ export function MentionMenu({ connectors, active, onHover, onPick }: MentionMenu
   );
 }
 
-/** A connector's logo as a mask in its brand color, or a plug. */
-export function ConnectorGlyph({ connector, className }: { connector: Connector; className?: string }) {
-  const src = connectorIcon(connector);
-  if (!src) return <PlugIcon className={cn("size-4 shrink-0 text-muted-foreground", className)} />;
-  return (
-    <span
-      aria-hidden
-      className={cn("size-4 shrink-0 bg-current", className)}
-      style={{
-        backgroundColor: catalogEntry(connector.catalogId)?.color,
-        mask: `url("${src}") center / contain no-repeat`,
-        WebkitMask: `url("${src}") center / contain no-repeat`,
-      }}
-    />
-  );
-}

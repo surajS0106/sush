@@ -41,8 +41,9 @@ const DOC_TEMPLATE =
   "(3) The body: 3 to 6 '##' sections in a logical order, each opening with a sentence of context before any list; " +
   "'###' for sub-parts (e.g. one per plan, step or option); never a bold line standing in for a heading. " +
   "(4) Close with '## Recommendations', '## Next steps' (as '- [ ]' to-dos) or '## Key takeaways', whichever fits. " +
-  "(5) When you used web pages, end with '## Sources': a bulleted list of [Page title](url) links. Cite only with " +
-  "Markdown links to real URLs, inline or in Sources; never citation markers or tokens (like 'cite', 'turn0search0'), " +
+  "(5) When you used web pages, end with '## Sources': a numbered list of [Page title](url) links. Cite a claim " +
+  "inline with that source's number as a link, right after the claim with no space: 'rose 12%.[2](https://…)'; " +
+  "the doc shows it as a superscript number. Never write other citation markers or tokens (like 'turn0search0'), " +
   "which the doc can't show. " +
   "Style: sentence-case headings without emoji or numbering; paragraphs of at most four sentences; bullets that are " +
   "parallel and brief (one line where possible, no full stops on fragments); bold only for key terms, never whole " +

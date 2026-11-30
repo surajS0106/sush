@@ -241,14 +241,23 @@ export async function syncConnectors() {
       void api.connectorDisconnect(id).catch(() => {});
     }
   }
-  await Promise.all(active.map((c) => connect(c)));
+  await Promise.all(active.map((c) => connect(c, { quiet: true })));
 }
 
-/** (Re)connect one connector. The Rust side reuses a running client if the server is unchanged. */
-export async function connect(c: Connector) {
+/** Connectors with a `connectorConnect` call in flight, so overlapping syncs don't start a second one. */
+const connecting = new Set<string>();
+
+/**
+ * (Re)connect one connector. The Rust side reuses a running client if the server is unchanged.
+ * `quiet` is for background syncs: every sync re-checks every active connector (toggling one
+ * re-checks all), so a settled status (connected, needs sign-in, error) stays on screen until the
+ * answer replaces it, or its card would flash "Connecting…" and lose its Sign in button meanwhile.
+ */
+export async function connect(c: Connector, { quiet = false }: { quiet?: boolean } = {}) {
   const current = connectorStatus.get()[c.id]?.state;
-  if (current === "connecting" || current === "authorizing") return;
-  setStatus(c.id, { state: "connecting" });
+  if (connecting.has(c.id) || current === "connecting" || current === "authorizing") return;
+  connecting.add(c.id);
+  if (!quiet || !current) setStatus(c.id, { state: "connecting" });
   try {
     const outcome = await api.connectorConnect(c.id, c.server);
     // A sign-in started meanwhile (adding from Discover does both) owns the status now.
@@ -257,6 +266,8 @@ export async function connect(c: Connector) {
   } catch (e) {
     if (connectorStatus.get()[c.id]?.state === "authorizing") return;
     setStatus(c.id, { state: "error", error: errorMessage(e) });
+  } finally {
+    connecting.delete(c.id);
   }
 }
 

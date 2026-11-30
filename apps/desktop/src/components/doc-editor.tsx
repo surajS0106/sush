@@ -25,8 +25,10 @@ import {
   SuggestionMenuController,
   type SuggestionMenuProps,
   TableHandlesController,
+  useBlockNoteEditor,
   useComponentsContext,
   useCreateBlockNote,
+  useEditorState,
   useExtensionState,
 } from "@blocknote/react";
 import { BlockNoteView } from "@blocknote/shadcn";
@@ -47,6 +49,8 @@ import {
   RotateCcwIcon,
   SearchIcon,
   SparklesIcon,
+  SubscriptIcon,
+  SuperscriptIcon,
   TableIcon,
   TextQuoteIcon,
   TypeIcon,
@@ -74,7 +78,15 @@ import { DIAGRAM_GUIDE } from "@/lib/diagram";
 import { complete, extractJson } from "@/lib/complete";
 import { codeBlockKey } from "@/lib/doc-code-block";
 import { SELECT_ALL_EVENT } from "@/lib/select-all";
-import { blocksToMarkdown, markdownToBlocks, schema } from "@/lib/doc-schema";
+import {
+  blocksToMarkdown,
+  markdownToBlocks,
+  schema,
+  SCRIPT_KEYS,
+  SCRIPT_STYLES,
+  toggleScript,
+  type ScriptStyle,
+} from "@/lib/doc-schema";
 import { addComment, resolveComment, resolveSent, sendComment, useDocComments } from "@/lib/doc-comments";
 import { DOC_MARKS, setDocMarks, type DocMark } from "@/lib/doc-marks";
 import { getDoc, saveDoc } from "@/lib/docs";
@@ -86,7 +98,48 @@ import { cn } from "@/lib/utils";
 
 // --- toolbar ----------------------------------------------------------------------------
 
-const COMMENT_KEY = /Mac|iPhone|iPad|iPod/.test(navigator.platform) ? "⌘⌥M" : "Ctrl+Alt+M";
+const MAC = /Mac|iPhone|iPad|iPod/.test(navigator.platform);
+const COMMENT_KEY = MAC ? "⌘⌥M" : "Ctrl+Alt+M";
+
+const SCRIPT_BUTTONS: Record<ScriptStyle, { label: string; icon: typeof SuperscriptIcon }> = {
+  superscript: { label: "Superscript", icon: SuperscriptIcon },
+  subscript: { label: "Subscript", icon: SubscriptIcon },
+};
+
+/** Superscript or subscript, beside the toolbar's other text styles. */
+function ScriptButton({ style }: { style: ScriptStyle }) {
+  const Components = useComponentsContext()!;
+  const editor = useBlockNoteEditor() as unknown as BlockEditor;
+  // Like BlockNote's own style buttons: shown while the selection has text, lit while the style is on.
+  const state = useEditorState({
+    editor,
+    selector: ({ editor }) => {
+      const blocks = editor.getSelection()?.blocks ?? [editor.getTextCursorPosition().block];
+      if (!editor.isEditable || !blocks.some((b) => b.content !== undefined)) return undefined;
+      return { active: style in editor.getActiveStyles() };
+    },
+  });
+  if (!state) return null;
+  const { label, icon: Icon } = SCRIPT_BUTTONS[style];
+  return (
+    <Components.FormattingToolbar.Button
+      className="bn-button"
+      mainTooltip={label}
+      secondaryTooltip={`${MAC ? "⌘" : "Ctrl+"}${SCRIPT_KEYS[style]}`}
+      label={label}
+      isSelected={state.active}
+      icon={<Icon className="size-4" />}
+      onClick={() => toggleScript(editor, style)}
+    />
+  );
+}
+
+/** BlockNote's toolbar items with superscript and subscript after strikethrough. */
+function toolbarItems() {
+  return getFormattingToolbarItems().flatMap((item) =>
+    item.key === "strikeStyleButton" ? [item, ...SCRIPT_STYLES.map((s) => <ScriptButton key={s} style={s} />)] : [item],
+  );
+}
 
 function CommentButton({ onComment }: { onComment: () => void }) {
   const Components = useComponentsContext()!;
@@ -560,6 +613,13 @@ export default function DocEditor({ doc, inChat, className }: DocEditorProps) {
         return;
       }
       if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+      const script = SCRIPT_STYLES.find((s) => SCRIPT_KEYS[s] === e.key);
+      if (script && !e.shiftKey) {
+        e.preventDefault();
+        e.stopPropagation();
+        toggleScript(editor, script);
+        return;
+      }
       const k = e.key.toLowerCase();
       // Select all, when the key reaches the page (Windows, Linux): BlockNote's Mod-a.
       if (k === "a" && !e.shiftKey) {
@@ -928,7 +988,7 @@ export default function DocEditor({ doc, inChat, className }: DocEditorProps) {
           formattingToolbar={() => (
             <FormattingToolbar>
               <CommentButton onComment={openComment} />
-              {getFormattingToolbarItems()}
+              {toolbarItems()}
               {inChat && <AskButton onAsk={() => openAsk()} />}
             </FormattingToolbar>
           )}

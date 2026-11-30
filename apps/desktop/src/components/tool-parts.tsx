@@ -81,7 +81,8 @@ import { parseAskUserInput, type AskUserOutput } from "@/lib/ask-user";
 import { parseAutomationSave } from "@/lib/automation-save";
 import { createAutomation, describeSchedule, formatWhen, nextRunOf } from "@/lib/automations";
 import { WatchingHost } from "@/lib/share";
-import { brandLogo, connectorIcon, placesOrder } from "@/lib/connector-catalog";
+import { ColorMark } from "@/components/connector-mark";
+import { brandLogo, connectorColorIcon, connectorIcon, placesOrder } from "@/lib/connector-catalog";
 import { isSwiggyOrder, parseSwiggyCard, swiggyService } from "@/lib/swiggy";
 import type { FlightsOutput } from "@/lib/flights";
 import { parseCommits, parsePullRequest } from "@/lib/github";
@@ -1036,12 +1037,20 @@ function ConnectorPart({ part, canAnswer, onResult, onApprove }: ToolPartProps) 
     : engine
       ? [engine[1], part.toolName.slice(engine[0].length)]
       : [part.toolName.split("__")[0], part.toolName.split("__").slice(1).join("__") || part.toolName];
-  const icon = found ? connectorIcon(found.connector) : connectorIcon({ id: part.toolName.split("__")[0] });
-  const brand = brandLogo(found ? found.connector : { id: part.toolName.split("__")[0] });
+  const owner = found ? found.connector : { id: part.toolName.split("__")[0] };
+  const icon = connectorIcon(owner);
+  const full = connectorColorIcon(owner);
+  const brand = brandLogo(owner);
   const label = (
     <>
       {/* 24px and 8px from the text: the least Swiggy's brand guidelines allow. */}
-      {brand ? <img src={brand} alt="" className="mr-0.5 size-6 shrink-0 rounded-[20%] object-cover" /> : <ConnectorIcon src={icon} />}
+      {brand ? (
+        <img src={brand} alt="" className="mr-0.5 size-6 shrink-0 rounded-[20%] object-cover" />
+      ) : full ? (
+        <ColorMark icon={full} className="size-4" />
+      ) : (
+        <ConnectorIcon src={icon} />
+      )}
       <span>
         {connectorName} · {toolName}
       </span>

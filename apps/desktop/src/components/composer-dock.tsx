@@ -3,7 +3,7 @@
 
 import { ChevronDownIcon, FolderIcon } from "lucide-react";
 
-import { ConnectorMark } from "@/components/composer-menu";
+import { ConnectorMark } from "@/components/connector-mark";
 import { FolderMenu } from "@/components/session-options";
 import { availableConnectors, openSettings, useConnectors } from "@/lib/library";
 import { useWorkspaces } from "@/lib/workspaces";

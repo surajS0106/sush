@@ -1286,8 +1286,10 @@ const ChatMessage = memo(function ChatMessage({
           </MessageActions>
         )}
         {message.role === "assistant" && !streaming && text && (
-          <div className="flex items-center gap-2">
-            <MessageActions>
+          // min-w-0 all the way down: the stats beside the actions (hidden until hover, but still laid
+          // out) would otherwise outgrow a narrow transcript and give it a horizontal scrollbar.
+          <div className="flex min-w-0 items-center gap-2">
+            <MessageActions className="shrink-0">
               <CopyMessageAction text={text} />
               <ReadAloudAction text={text} />
               {isNotebookThread(threadId) && (
@@ -1360,11 +1362,11 @@ function MessageStats({ model, logo, inputTokens, outputTokens, cachedTokens, co
   // reply re-reads it, so the billed total, in the tooltip, grows with each tool call.
   const shown = contextTokens ?? inputTokens;
   return (
-    <div className="flex items-center gap-2 text-xs text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100">
+    <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 *:shrink-0">
       {model && (
-        <span className="flex items-center gap-1.5">
-          {logo && <Logo src={logo} className="size-3.5" />}
-          <span className="font-mono text-[11px] tracking-tight">{model}</span>
+        <span className="flex min-w-0 shrink! items-center gap-1.5" title={model}>
+          {logo && <Logo src={logo} className="size-3.5 shrink-0" />}
+          <span className="truncate font-mono text-[11px] tracking-tight">{model}</span>
         </span>
       )}
       {outputTokens !== undefined && (

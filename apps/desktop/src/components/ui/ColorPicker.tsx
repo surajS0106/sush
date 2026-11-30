@@ -202,12 +202,20 @@ export function ColorPicker({
     commit({ ...hsv, h: clamp(((clientX - r.left) / r.width) * 360, 0, 359.9) });
   }
 
-  function dragSV(e: ReactPointerEvent) {
+  // Without preventDefault the press also starts a text selection, which
+  // grows over the page as the pointer leaves the slider during the drag.
+  // That also skips the focus the press would give, so focus by hand.
+  function startDrag(e: ReactPointerEvent<HTMLElement>) {
+    e.preventDefault();
+    e.currentTarget.focus({ preventScroll: true });
     e.currentTarget.setPointerCapture(e.pointerId);
+  }
+  function dragSV(e: ReactPointerEvent<HTMLElement>) {
+    startDrag(e);
     svFromEvent(e.clientX, e.clientY);
   }
-  function dragHue(e: ReactPointerEvent) {
-    e.currentTarget.setPointerCapture(e.pointerId);
+  function dragHue(e: ReactPointerEvent<HTMLElement>) {
+    startDrag(e);
     hueFromEvent(e.clientX);
   }
 
@@ -279,7 +287,7 @@ export function ColorPicker({
               else if (e.key === "ArrowUp") commit({ ...hsv, v: clamp(hsv.v + d, 0, 1) });
               else commit({ ...hsv, v: clamp(hsv.v - d, 0, 1) });
             }}
-            className="relative h-32 w-full cursor-crosshair touch-none rounded-lg outline-none ring-stone-900/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 dark:focus-visible:outline-emerald-400 dark:ring-white/60"
+            className="relative h-32 w-full cursor-crosshair touch-none select-none rounded-lg outline-none ring-stone-900/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 dark:focus-visible:outline-emerald-400 dark:ring-white/60"
             style={{
               background: "linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, " + hueHex + ")",
             }}
@@ -311,7 +319,7 @@ export function ColorPicker({
                 commit({ ...hsv, h: (hsv.h - d + 360) % 360 });
               }
             }}
-            className="relative mt-3 h-3 w-full cursor-pointer touch-none rounded-full outline-none ring-stone-900/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 dark:focus-visible:outline-emerald-400 dark:ring-white/60"
+            className="relative mt-3 h-3 w-full cursor-pointer touch-none select-none rounded-full outline-none ring-stone-900/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 dark:focus-visible:outline-emerald-400 dark:ring-white/60"
             style={{
               background: "linear-gradient(to right, #f00 0%, #ff0 17%, #0f0 33%, #0ff 50%, #00f 67%, #f0f 83%, #f00 100%)",
             }}

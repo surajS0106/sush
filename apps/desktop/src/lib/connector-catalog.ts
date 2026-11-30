@@ -4,6 +4,8 @@
 // browser to sign in. Servers that live on the user's own host (Databricks)
 // have a `setup`: the editor asks for the host and which server, and builds the URL.
 
+import context7Logo from "@/assets/brands/context7-mark.svg";
+import granolaLogo from "@/assets/brands/granola-square.png";
 import instamartLogo from "@/assets/brands/instamart-square.jpg";
 import plinthLogo from "@/assets/brands/plinth-mark.png";
 import swiggyLogo from "@/assets/brands/swiggy-square.jpg";
@@ -35,6 +37,9 @@ export interface CatalogEntry {
   clientHelp?: { url: string; hint: string };
   /** The URL depends on the user's account; `url` is then only an example. */
   setup?: ConnectorSetup;
+  /** For a server another app runs on this computer: how to turn it on, shown in place of the error
+   *  while it can't be reached. */
+  localHint?: string;
 }
 
 /** How to build a server URL from the user's host and the server they pick. */
@@ -110,26 +115,54 @@ export function setupValues(setup: ConnectorSetup, url: string): SetupValues | n
   return null;
 }
 
-/** Logos shown as they are, in full colour: Swiggy's brand rules forbid recolouring them, and Plinth's
- *  and Yammer's marks are multicolour images, while the icons below get recoloured as masks. */
+/** Logos shown as they are, whole, in place of the tile: Swiggy's brand rules forbid recolouring them, and
+ *  the others are app icons on a background of their own. The icons below get recoloured as masks. */
 const BRAND_LOGOS: Record<string, string> = {
   swiggy: swiggyLogo,
   instamart: instamartLogo,
   plinth: plinthLogo,
   yammer: yammerLogo,
+  granola: granolaLogo,
+  context7: context7Logo,
 };
 
 /** The full-colour logo of a catalog entry or a connector, if it has one. */
 export const brandLogo = (item: { id?: string; catalogId?: string }): string | undefined => BRAND_LOGOS[item.catalogId ?? item.id ?? ""];
 
-const icons = import.meta.glob<string>("../assets/connectors/*.svg", {
+/** File name without folder or extension: `../assets/connectors/color/jam.dark.svg` → `jam.dark`. */
+const slugOf = (path: string) => path.split("/").pop()!.replace(/\.(svg|png)$/, "");
+
+// One-colour marks (official, mostly from Simple Icons), drawn as masks in the brand colour.
+const icons = import.meta.glob<string>("../assets/connectors/*.{svg,png}", {
   eager: true,
   query: "?url",
   import: "default",
 });
-const ICONS: Record<string, string> = Object.fromEntries(
-  Object.entries(icons).map(([path, url]) => [path.split("/").pop()!.replace(".svg", ""), url]),
+const ICONS: Record<string, string> = Object.fromEntries(Object.entries(icons).map(([path, url]) => [slugOf(path), url]));
+
+// Marks whose official form is several colours (Microsoft's squares, monday.com's), drawn as they are
+// inside the same tile. `<slug>.dark` is the brand's own variant for dark backgrounds, where it has one.
+const colorIcons = import.meta.glob<string>("../assets/connectors/color/*.{svg,png}", {
+  eager: true,
+  query: "?url",
+  import: "default",
+});
+const COLOR_ICONS: Record<string, string> = Object.fromEntries(
+  Object.entries(colorIcons).map(([path, url]) => [slugOf(path), url]),
 );
+
+/** Catalog entries drawn with another entry's or a company's mark. */
+const ICON_ALIASES: Record<string, string> = {
+  "aws-knowledge": "aws",
+  "microsoft-learn": "microsoft",
+  "cloudflare-docs": "cloudflare",
+};
+
+/** A full-colour mark, with its dark-background variant if the brand has one. */
+export interface ColorIcon {
+  light: string;
+  dark?: string;
+}
 
 /**
  * Whether a connector tool, by its name on the server, places an order or spends the user's
@@ -280,6 +313,20 @@ export const CATALOG: CatalogEntry[] = [
     url: "https://mcp.canva.com/mcp",
     auth: "oauth",
     category: "Productivity",
+    color: "#00C4CC",
+  },
+  {
+    // The server built into Figma's desktop app. Figma's hosted one (mcp.figma.com) only lets apps
+    // Figma has approved register for sign-in, and refuses Sush; this one needs no sign-in.
+    id: "figma",
+    name: "Figma",
+    description: "Read the design open in the Figma desktop app: frames, components, variables and code for a selection",
+    publisher: "Figma",
+    url: "http://127.0.0.1:3845/mcp",
+    auth: "none",
+    category: "Productivity",
+    localHint:
+      "Open the Figma desktop app, then in a design file switch on Dev Mode and choose “Enable desktop MCP server” in the inspect panel (Preferences in older versions). Needs a Dev or Full seat.",
   },
   {
     id: "dropbox",
@@ -662,24 +709,35 @@ export const CATEGORIES = ["Productivity", "Lifestyle", "Developer tools", "Data
 
 export const catalogEntry = (id?: string) => CATALOG.find((e) => e.id === id);
 
-/** Logo for a catalog entry or a connector (by catalog id, else a known host). */
-export function connectorIcon(item: {
-  id?: string;
-  catalogId?: string;
-  server?: Connector["server"];
-}): string | undefined {
+type IconItem = { id?: string; catalogId?: string; server?: Connector["server"] };
+
+/** The icon slug for a catalog entry or a connector: by catalog id, else a known host (a pasted
+ *  `https://mcp.linear.app/…` gets Linear's). */
+function iconSlug(item: IconItem): string | undefined {
   const entry = catalogEntry(item.catalogId ?? item.id);
-  const slug = entry?.id.replace(/-docs$/, "");
-  if (slug && ICONS[slug]) return ICONS[slug];
-  if (item.server?.type === "http") {
-    let host = "";
-    try {
-      host = new URL(item.server.url).hostname;
-    } catch {
-      return undefined;
-    }
-    const match = Object.keys(ICONS).find((s) => host.split(".").includes(s));
-    if (match) return ICONS[match];
+  if (entry) {
+    const slug = ICON_ALIASES[entry.id] ?? entry.id;
+    if (ICONS[slug] || COLOR_ICONS[slug]) return slug;
   }
-  return undefined;
+  if (item.server?.type !== "http") return undefined;
+  let parts: string[];
+  try {
+    parts = new URL(item.server.url).hostname.split(".");
+  } catch {
+    return undefined;
+  }
+  return [...Object.keys(ICONS), ...Object.keys(COLOR_ICONS)].find((s) => parts.includes(s));
+}
+
+/** One-colour logo for a catalog entry or a connector, to draw as a mask in its brand colour. */
+export function connectorIcon(item: IconItem): string | undefined {
+  const slug = iconSlug(item);
+  return slug ? ICONS[slug] : undefined;
+}
+
+/** Full-colour logo for a catalog entry or a connector, to draw as it is, inside the usual tile. */
+export function connectorColorIcon(item: IconItem): ColorIcon | undefined {
+  const slug = iconSlug(item);
+  if (!slug || !COLOR_ICONS[slug]) return undefined;
+  return { light: COLOR_ICONS[slug], dark: COLOR_ICONS[`${slug}.dark`] };
 }

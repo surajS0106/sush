@@ -1,6 +1,7 @@
 // The sidebar's Connectors page: one page with the user's connectors ("Connected"),
 // a Popular shortlist and the catalog of remote MCP servers by category, each
-// added in one click, filtered by All / Connected / Available; plus editors
+// added in one click, filtered by All / Connected / Available and narrowed by
+// category chips; plus editors
 // for a custom remote server (URL) and a local one (command).
 
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -9,7 +10,7 @@ import {
   BadgeCheckIcon,
   CheckIcon,
   ChevronDownIcon,
-  ChevronRightIcon,
+  ChevronUpIcon,
   ExternalLinkIcon,
   GlobeIcon,
   LogOutIcon,
@@ -24,6 +25,7 @@ import {
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
+import { ColorMark } from "@/components/connector-mark";
 import { Editor, Empty, Field, usePluginName } from "@/components/customize-sections";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -45,11 +47,13 @@ import {
   CATEGORIES,
   catalogEntry,
   brandLogo,
+  connectorColorIcon,
   connectorIcon,
   normalizeHost,
   setupUrl,
   setupValues,
   type CatalogEntry,
+  type ColorIcon,
   type ConnectorSetup,
   type SetupValues,
 } from "@/lib/connector-catalog";
@@ -74,12 +78,15 @@ import { cn, isMobile } from "@/lib/utils";
 /** A full-colour logo as it comes, or a brand logo on a neutral tile, or the name's initial when there's no logo. */
 function ConnectorLogo({
   brand,
+  full,
   src,
   color,
   name,
   className,
 }: {
   brand?: string;
+  /** A multicolour mark, drawn as it is on the tile. */
+  full?: ColorIcon;
   src?: string;
   color?: string;
   name: string;
@@ -94,7 +101,9 @@ function ConnectorLogo({
         className,
       )}
     >
-      {src ? (
+      {full ? (
+        <ColorMark icon={full} className="size-1/2" />
+      ) : src ? (
         <span
           className="size-1/2 bg-current"
           style={{
@@ -292,7 +301,7 @@ function RemoteEditor({
     >
       {entry ? (
         <div className="flex items-center gap-3">
-          <ConnectorLogo brand={brandLogo(entry)} src={connectorIcon(entry)} color={entry.color} name={entry.name} />
+          <ConnectorLogo brand={brandLogo(entry)} full={connectorColorIcon(entry)} src={connectorIcon(entry)} color={entry.color} name={entry.name} />
           <div className="min-w-0">
             <p className="text-sm font-medium">{entry.name}</p>
             <p className="text-sm text-muted-foreground">{entry.description}</p>
@@ -564,8 +573,17 @@ function statusLine(c: Connector, s: ConnectorStatus | undefined): React.ReactNo
           </button>
         </>
       );
-    case "error":
-      return <span className="text-destructive">{s.error}</span>;
+    case "error": {
+      // A local server (Figma's) that isn't running: say how to turn it on, not "connection refused".
+      const hint = catalogEntry(c.catalogId)?.localHint;
+      return hint ? (
+        <span className="text-destructive" title={s.error}>
+          Not running. {hint}
+        </span>
+      ) : (
+        <span className="text-destructive">{s.error}</span>
+      );
+    }
     default:
       return "Connecting…";
   }
@@ -576,8 +594,8 @@ function ConnectorRow({ c, status, onEdit }: { c: Connector; status?: ConnectorS
   const remote = c.server.type === "http";
   const { src, color } = logoFor(c);
   return (
-    <div className="flex min-w-0 items-center gap-3 py-2">
-      <ConnectorLogo brand={brandLogo(c)} src={src} color={color} name={c.name} className="size-8" />
+    <div className="flex min-w-0 items-center gap-3 rounded-xl border bg-card px-3 py-2.5">
+      <ConnectorLogo brand={brandLogo(c)} full={connectorColorIcon(c)} src={src} color={color} name={c.name} className="size-8" />
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5">
           <span className="truncate text-sm font-medium">{c.name}</span>
@@ -592,7 +610,9 @@ function ConnectorRow({ c, status, onEdit }: { c: Connector; status?: ConnectorS
             </Badge>
           )}
         </div>
-        <div className="truncate text-xs text-muted-foreground">{statusLine(c, status)}</div>
+        <div className={cn("text-xs text-muted-foreground", c.enabled && status?.state === "error" ? "line-clamp-3" : "truncate")}>
+          {statusLine(c, status)}
+        </div>
       </div>
       <div className="flex shrink-0 items-center gap-1">
         {c.enabled && status?.state === "needs-auth" && (
@@ -651,10 +671,10 @@ function ConnectorRow({ c, status, onEdit }: { c: Connector; status?: ConnectorS
 
 /** Shown first under All, in this order; the rest stay in their categories. */
 const POPULAR = ["notion", "linear", "github", "atlassian", "sentry", "canva", "stripe", "zapier"];
-/** Rows a section shows before folding the rest into "… and N more". */
+/** Connectors a section shows before folding the rest behind "Show N more". */
 const FOLD = 6;
 
-const GRID = "grid grid-cols-1 gap-x-8 lg:grid-cols-2";
+const GRID = "grid grid-cols-1 gap-3 lg:grid-cols-2";
 
 function CatalogRow({
   entry,
@@ -668,9 +688,10 @@ function CatalogRow({
   onOpen: () => void;
 }) {
   return (
-    <div className="flex min-w-0 items-center gap-3 py-2">
+    <div className="flex min-w-0 items-center gap-3 rounded-xl border bg-card px-3 py-2.5">
       <ConnectorLogo
         brand={brandLogo(entry)}
+        full={connectorColorIcon(entry)}
         src={connectorIcon(entry)}
         color={entry.color}
         name={entry.name}
@@ -700,31 +721,45 @@ function CatalogRow({
   );
 }
 
-/** "Stripe, Zapier and 2 more" with the first few logos stacked; unfolds the section. */
-function MoreRow({ entries, onClick }: { entries: CatalogEntry[]; onClick: () => void }) {
+/** Unfolds a section: "Show 2 more" with the hidden connectors' logos stacked and named; once open, "Show less". */
+function MoreRow({ entries, open, onToggle }: { entries: CatalogEntry[]; open: boolean; onToggle: () => void }) {
   const named = entries.slice(0, 2).map((e) => e.name);
   const rest = entries.length - named.length;
-  const label = rest > 0 ? `${named.join(", ")} and ${rest} more` : named.join(" and ");
+  const names = rest > 0 ? `${named.join(", ")} and ${rest} more` : named.join(" and ");
   return (
     <button
       type="button"
-      onClick={onClick}
-      className="group mt-1 flex items-center gap-2.5 rounded-lg py-1.5 pr-2 text-xs text-muted-foreground hover:text-foreground"
+      onClick={onToggle}
+      aria-expanded={open}
+      className="group mt-2 flex items-center gap-2.5 rounded-lg py-1.5 pr-2 text-xs text-muted-foreground hover:text-foreground"
     >
-      <span className="flex -space-x-1.5">
-        {entries.slice(0, 3).map((e) => (
-          <ConnectorLogo
-            key={e.id}
-            brand={brandLogo(e)}
-            src={connectorIcon(e)}
-            color={e.color}
-            name={e.name}
-            className="size-6 rounded-md ring-2 ring-background"
-          />
-        ))}
-      </span>
-      {label}
-      <ChevronRightIcon className="size-3.5 transition-transform group-hover:translate-x-0.5" />
+      {open ? (
+        <>
+          <ChevronUpIcon className="size-3.5 transition-transform group-hover:-translate-y-0.5" />
+          <span className="font-medium">Show less</span>
+        </>
+      ) : (
+        <>
+          <span className="flex -space-x-1.5">
+            {entries.slice(0, 3).map((e) => (
+              <ConnectorLogo
+                key={e.id}
+                brand={brandLogo(e)}
+                full={connectorColorIcon(e)}
+                src={connectorIcon(e)}
+                color={e.color}
+                name={e.name}
+                className="size-6 rounded-md ring-2 ring-background"
+              />
+            ))}
+          </span>
+          <span>
+            <span className="font-medium">Show {entries.length} more</span>
+            <span className="text-muted-foreground/70"> · {names}</span>
+          </span>
+          <ChevronDownIcon className="size-3.5 transition-transform group-hover:translate-y-0.5" />
+        </>
+      )}
     </button>
   );
 }
@@ -761,9 +796,9 @@ function CatalogSection({
 }) {
   const [open, setOpen] = useState(false);
   if (!entries.length) return null;
-  // Folding away a single entry would take as much room as showing it.
-  const all = expanded || open || entries.length <= FOLD + 1;
-  const shown = all ? entries : entries.slice(0, FOLD);
+  // Searching or a picked category shows every entry, with nothing to fold.
+  const foldable = !expanded && entries.length > FOLD;
+  const shown = foldable && !open ? entries.slice(0, FOLD) : entries;
   return (
     <Section title={title}>
       <div className={GRID}>
@@ -771,7 +806,7 @@ function CatalogSection({
           <CatalogRow key={e.id} entry={e} added={isAdded(e)} onAdd={() => onAdd(e)} onOpen={onOpen} />
         ))}
       </div>
-      {!all && <MoreRow entries={entries.slice(FOLD)} onClick={() => setOpen(true)} />}
+      {foldable && <MoreRow entries={entries.slice(FOLD)} open={open} onToggle={() => setOpen((o) => !o)} />}
     </Section>
   );
 }
@@ -779,6 +814,7 @@ function CatalogSection({
 // --- section -----------------------------------------------------------------------------
 
 type Tab = "all" | "connected" | "available";
+type Category = (typeof CATEGORIES)[number];
 
 const TABS: { value: Tab; label: string }[] = [
   { value: "all", label: "All" },
@@ -802,6 +838,8 @@ function Connectors() {
   const status = useConnectorStatus();
   const [tab, setTab] = useState<Tab>("all");
   const [query, setQuery] = useState("");
+  /** The category chip picked; null is All. */
+  const [category, setCategory] = useState<Category | null>(null);
   const [editing, setEditing] = useState<Edit | null>(null);
 
   const q = query.trim().toLowerCase();
@@ -811,6 +849,7 @@ function Connectors() {
   const catalog = CATALOG.filter(
     (e) =>
       (!q || `${e.name} ${e.description} ${e.publisher}`.toLowerCase().includes(q)) &&
+      (!category || e.category === category) &&
       (tab !== "available" || !isAdded(e)),
   );
 
@@ -868,7 +907,7 @@ function Connectors() {
   const showCatalog = tab !== "connected";
   // Popular gets a section of its own only while browsing everything, unfiltered.
   const popular =
-    tab === "all" && !q
+    tab === "all" && !q && !category
       ? POPULAR.map((id) => catalog.find((e) => e.id === id)).filter((e): e is CatalogEntry => !!e)
       : [];
   const rest = catalog.filter((e) => !popular.includes(e));
@@ -946,6 +985,28 @@ function Connectors() {
         </div>
       </div>
 
+      {/* Category chips narrow the catalog; the Connected tab has no catalog to narrow. */}
+      {showCatalog && (
+        <div role="group" aria-label="Category" className="-mx-1 mt-4 flex gap-2 overflow-x-auto px-1 pb-1 scrollbar-none">
+          {[null, ...CATEGORIES].map((c) => (
+            <button
+              key={c ?? "all"}
+              type="button"
+              aria-pressed={category === c}
+              onClick={() => setCategory(c)}
+              className={cn(
+                "h-8 shrink-0 rounded-full border px-3 text-sm whitespace-nowrap transition-colors",
+                category === c
+                  ? "border-foreground bg-foreground text-background"
+                  : "text-muted-foreground hover:border-foreground/30 hover:text-foreground",
+              )}
+            >
+              {c ?? "All categories"}
+            </button>
+          ))}
+        </div>
+      )}
+
       <div className="mt-6 space-y-10">
         {tab === "connected" && connectors.length === 0 ? (
           <div className="flex flex-col items-center gap-3 py-12 text-center">
@@ -956,7 +1017,8 @@ function Connectors() {
           </div>
         ) : nothing ? (
           <Empty>
-            No connectors match “{query.trim()}”. You can add any MCP server by its URL with Add → Custom connector.
+            {q ? `No connectors match “${query.trim()}”.` : `Nothing left to add in ${category}.`} You can add any MCP
+            server by its URL with Add → Custom connector.
           </Empty>
         ) : (
           <>
@@ -979,11 +1041,12 @@ function Connectors() {
                   onAdd={add}
                   onOpen={toConnected}
                 />
-                {CATEGORIES.map((category) => (
+                {CATEGORIES.map((group) => (
                   <CatalogSection
-                    key={category}
-                    title={category}
-                    entries={rest.filter((e) => e.category === category)}
+                    key={group}
+                    title={group}
+                    entries={rest.filter((e) => e.category === group)}
+                    // Every category, picked or not, shows six and folds the rest; search results show in full.
                     expanded={!!q}
                     isAdded={isAdded}
                     onAdd={add}

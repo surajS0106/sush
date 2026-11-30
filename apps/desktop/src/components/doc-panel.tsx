@@ -38,6 +38,7 @@ import { LoadingState } from "@/components/ui/loading-state";
 import { ResizeHandle } from "@/components/ui/resize-handle";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { stripProviderCitations } from "@/lib/citations";
+import { numberCitations } from "@/lib/doc-citations";
 import {
   closeDoc,
   useDocs,
@@ -399,7 +400,8 @@ function BylineSpace({ writing }: { writing?: boolean }) {
  * words fading in, a few ghost lines below it say more is on the way, and an edit scrolls into view.
  */
 function DocReading({ title, icon, content, streaming, active, edit }: { title: string; icon?: string | null; content: string; streaming?: boolean; active?: Range; edit?: boolean }) {
-  const clean = stripProviderCitations(content);
+  // Citations become superscript numbers once the text is all in; while it streams, ranges point into it as written.
+  const clean = streaming ? stripProviderCitations(content) : numberCitations(stripProviderCitations(content));
   const range = streaming ? (active ?? writingRange(clean)) : undefined;
   const parts = range ? splitActive(clean, range) : null;
   const activeRef = useRef<HTMLDivElement>(null);
