@@ -28,18 +28,24 @@ export interface Release {
 }
 
 /** One line on what the version main is building is about. */
-export const UNRELEASED_SUMMARY = "A block menu and multi-block selection in docs, Notion-style code blocks, and code that pastes as code.";
+export const UNRELEASED_SUMMARY = "";
 
 /** Landed since the last release: the notes of the version main is building (`__APP_VERSION__`). */
-export const UNRELEASED: Change[] = [
-  { kind: "fixed", text: "Pasting text with code blocks into a doc keeps them as code blocks, indentation included, instead of breaking every line into its own paragraph and leaving the ``` marks as text." },
-  { kind: "new", title: "Block menu in docs", text: "Click the handle beside a block in a doc for a menu like Notion's: search actions, turn the block into another kind, color it, copy, duplicate (Ctrl+D), move it to another doc, delete, comment, get Sushi's suggested edits or ask Sush about it, with when the doc was last edited and the block's word count." },
-  { kind: "new", title: "Select several blocks", text: "Drag a box from a doc's margin over blocks to select them all at once, then delete, copy, duplicate, move, recolor or comment on them together." },
-  { kind: "improved", text: "Code blocks in docs look like Notion's: warm grey, colored in the same palette (shell commands red, YAML keys blue), with a toolbar at the top right for the language, Copy, Wrap lines and more. Code pasted with an odd language name no longer stops the doc from opening." },
-];
+export const UNRELEASED: Change[] = [];
 
 /** Released versions, newest first. */
 const RELEASED: Release[] = [
+  {
+    version: "2.23.0",
+    date: "2026-12-04",
+    summary: "A block menu and multi-block selection in docs, Notion-style code blocks, and code that pastes as code.",
+    changes: [
+      { kind: "fixed", text: "Pasting text with code blocks into a doc keeps them as code blocks, indentation included, instead of breaking every line into its own paragraph and leaving the ``` marks as text." },
+      { kind: "new", title: "Block menu in docs", text: "Click the handle beside a block in a doc for a menu like Notion's: search actions, turn the block into another kind, color it, copy, duplicate (Ctrl+D), move it to another doc, delete, comment, get Sushi's suggested edits or ask Sush about it, with when the doc was last edited and the block's word count." },
+      { kind: "new", title: "Select several blocks", text: "Drag a box from a doc's margin over blocks to select them all at once, then delete, copy, duplicate, move, recolor or comment on them together." },
+      { kind: "improved", text: "Code blocks in docs look like Notion's: warm grey, colored in the same palette (shell commands red, YAML keys blue), with a toolbar at the top right for the language, Copy, Wrap lines and more. Code pasted with an odd language name no longer stops the doc from opening." },
+    ],
+  },
   {
     version: "2.22.0",
     date: "2026-11-30",
