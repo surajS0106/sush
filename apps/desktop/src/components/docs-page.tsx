@@ -74,7 +74,7 @@ export function DocsPage({ onOpenSession }: { onOpenSession: (threadId: string) 
   );
 
   return (
-    <div className="flex min-h-0 flex-1 max-md:flex-col">
+    <div className="doc-font flex min-h-0 flex-1 max-md:flex-col">
       {/* The list; above the doc in a narrow window, on its own on a phone. */}
       <div
         className={cn(

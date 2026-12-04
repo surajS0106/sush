@@ -820,6 +820,15 @@ html[data-resizing] * {
    it at weight 600, the title a clear but quiet 30px. BlockNote leaves 54px
    each side of the blocks for its handles, so the title and the read-only
    view use the same gutter to line up. */
+/* Docs use Notion's fonts: the system's own UI face (Segoe UI on Windows, San Francisco on a
+   Mac) rather than the app's Geist, and the system monospace for code. */
+:root {
+  --font-doc: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Display", "Segoe UI", Helvetica,
+    "Apple Color Emoji", Arial, sans-serif, "Segoe UI Emoji", "Segoe UI Symbol";
+  --font-doc-mono: SFMono-Regular, Menlo, Consolas, "PT Mono", "Liberation Mono", Courier, monospace;
+}
+.doc-font, .doc-editor, .doc-gutter, .doc-reading { font-family: var(--font-doc); }
+.doc-editor :is(code, pre), .doc-reading :is(code, pre) { font-family: var(--font-doc-mono); }
 .doc-gutter { max-width: 760px; margin-inline: auto; padding-inline: 54px; }
 .doc-title { display: block; font-size: 1.875rem; line-height: 1.25; padding-block: 2px; font-weight: 600; letter-spacing: -0.02em; }
 .doc-byline { font-size: 13px; color: var(--muted-foreground); }
@@ -862,17 +871,15 @@ body.doc-table-dragging, body.doc-table-dragging * { cursor: grabbing !important
 .doc-editor [data-content-type="table"] .tableWrapper { padding-left: 14px; }
 .doc-editor .bn-block-content[data-content-type="table"] { font-size: 14px; line-height: 1.5; }
 .doc-editor .bn-block-content[data-content-type="quote"] { border-left-color: var(--foreground); }
-/* Code blocks: BlockNote paints them near-black in both themes. Here they're a flat, borderless
-   fill like Notion's in light mode: a near-neutral grey with only a trace of the page's hue
-   (a warm grey read as beige, the theme's muted read as blue-green), and the muted surface in
-   dark mode. */
-.doc-editor { --doc-code-bg: oklch(0.966 0.002 190); --doc-code-border: transparent; }
+/* Code blocks: a flat, borderless warm-grey fill like Notion's in light mode, and the muted
+   surface in dark mode. */
+.doc-editor { --doc-code-bg: #f7f6f3; --doc-code-border: transparent; }
 /* Dark: just above the page (three parts page to one part muted), so the block reads as a
    deep well rather than a grey slab; the border keeps its edge. */
 .dark .doc-editor { --doc-code-bg: color-mix(in oklch, var(--background) 75%, var(--muted)); --doc-code-border: var(--border); }
 .doc-editor .bn-block-content[data-content-type="codeBlock"] {
-  color: var(--foreground); background-color: var(--doc-code-bg);
-  border: 1px solid var(--doc-code-border); border-radius: 8px;
+  position: relative; color: var(--foreground); background-color: var(--doc-code-bg);
+  border: 1px solid var(--doc-code-border); border-radius: 10px;
   /* Room around each block, so two in a row read as two (8px each side plus BlockNote's
      3px block padding: 22px between neighbours; the margins sit in separate flex blocks
      and don't collapse). */
@@ -880,30 +887,43 @@ body.doc-table-dragging, body.doc-table-dragging * { cursor: grabbing !important
 }
 .doc-editor .bn-block-content[data-content-type="codeBlock"] > pre {
   --bn-suggestion-surface: var(--doc-code-bg);
-  padding: 32px 20px 16px; font-size: 13.5px; line-height: 1.6;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  padding: 34px 24px 30px; font-size: 13px; line-height: 1.6; tab-size: 2;
+  font-family: var(--font-doc-mono);
+  white-space: pre-wrap; overflow-wrap: anywhere; overflow-x: visible;
 }
-/* Syntax colours (lib/doc-code-block.ts, Shiki): each token carries both themes' colours. */
-.doc-editor [data-content-type="codeBlock"] pre [style*="--shiki-light"] { color: var(--shiki-light); font-style: var(--shiki-light-font-style, inherit); }
-.dark .doc-editor [data-content-type="codeBlock"] pre [style*="--shiki-dark"] { color: var(--shiki-dark); font-style: var(--shiki-dark-font-style, inherit); }
-/* The code block's bar (lib/doc-code-block.ts): the language as a button sized to its name,
-   opening a filterable list, and Copy on the right, shown on hover like Notion's. */
+.doc-editor .bn-block-content[data-content-type="codeBlock"] > pre > code { white-space: inherit; }
+/* "Wrap lines" off (lib/doc-code-block.ts): long lines scroll sideways instead. */
+.doc-code-nowrap .doc-editor .bn-block-content[data-content-type="codeBlock"] > pre { white-space: pre; overflow-wrap: normal; overflow-x: auto; }
+/* Syntax colours (lib/doc-code-theme.ts, Shiki): each token carries both themes' colours. */
+.doc-editor [data-content-type="codeBlock"] pre [style*="--shiki-light"] { color: var(--shiki-light); font-style: var(--shiki-light-font-style, inherit); font-weight: var(--shiki-light-font-weight, inherit); }
+.dark .doc-editor [data-content-type="codeBlock"] pre [style*="--shiki-dark"] { color: var(--shiki-dark); font-style: var(--shiki-dark-font-style, inherit); font-weight: var(--shiki-dark-font-weight, inherit); }
+/* The code block's bar (lib/doc-code-block.ts): a small pill at the top right holding the
+   language, Copy, Wrap lines and a menu. Faint until the block is hovered, as in Notion. */
 .doc-code-bar {
-  position: absolute; top: 4px; left: 12px; right: 8px; height: 24px;
-  display: flex; align-items: center; justify-content: space-between;
-  font-family: var(--font-sans, inherit); user-select: none; z-index: 1;
+  position: absolute; top: 8px; right: 8px; height: 30px; padding: 0 3px;
+  display: flex; align-items: center; gap: 2px;
+  font-family: var(--font-doc); user-select: none; z-index: 1;
+  border: 1px solid transparent; border-radius: 8px; background: transparent;
+  opacity: 0.35; transition: opacity 120ms, background-color 120ms, border-color 120ms, box-shadow 120ms;
 }
-.doc-code-lang, .doc-code-copy {
-  display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border-radius: 6px;
+[data-content-type="codeBlock"]:hover .doc-code-bar, .doc-code-bar:focus-within {
+  opacity: 1; background: var(--background); border-color: var(--border);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 2px 8px rgb(0 0 0 / 0.06);
+}
+@media (hover: none) { .doc-code-bar { opacity: 1; } }
+.doc-code-sep { width: 1px; height: 16px; margin: 0 3px; background: var(--border); }
+.doc-code-lang, .doc-code-icon {
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 24px; border-radius: 6px;
   font-size: 12px; line-height: 1; color: var(--muted-foreground); background: transparent;
-  transition: background-color 120ms, color 120ms, opacity 120ms;
+  transition: background-color 120ms, color 120ms;
 }
-button.doc-code-lang, .doc-code-copy { cursor: pointer; }
-button.doc-code-lang:hover, .doc-code-copy:hover { background: var(--accent); color: var(--foreground); }
-.doc-code-lang:focus-visible, .doc-code-copy:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
-.doc-code-copy { opacity: 0; }
-[data-content-type="codeBlock"]:hover .doc-code-copy, .doc-code-copy:focus-visible { opacity: 1; }
-@media (hover: none) { .doc-code-copy { opacity: 1; } }
+.doc-code-lang { padding: 0 6px 0 8px; }
+.doc-code-icon { width: 24px; padding: 0; }
+button.doc-code-lang, .doc-code-icon { cursor: pointer; }
+button.doc-code-lang:hover, .doc-code-icon:hover { background: var(--accent); color: var(--foreground); }
+.doc-code-lang:focus-visible, .doc-code-icon:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+/* Wrapping on: its button looks pressed. */
+html:not(.doc-code-nowrap) .doc-code-wrap { background: var(--accent); color: var(--foreground); }
 .doc-code-menu {
   position: fixed; width: 220px; padding: 4px; z-index: 60;
   border: 1px solid var(--border); border-radius: 8px; background: var(--popover); color: var(--popover-foreground);
@@ -920,8 +940,27 @@ button.doc-code-lang:hover, .doc-code-copy:hover { background: var(--accent); co
   border-radius: 4px; font-size: 13px; cursor: pointer;
 }
 .doc-code-menu-item[data-active] { background: var(--accent); color: var(--accent-foreground); }
+.doc-code-menu-item[data-danger] { color: var(--destructive); }
+.doc-code-actions { width: 180px; }
 .doc-code-menu-empty { padding: 8px; font-size: 13px; color: var(--muted-foreground); }
-@media (prefers-reduced-motion: reduce) { .doc-code-lang, .doc-code-copy { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .doc-code-bar, .doc-code-lang, .doc-code-icon { transition: none; } }
+/* Blocks picked by dragging a box from the margin (lib/doc-block-select.ts), and the box. */
+.doc-block-picked {
+  position: absolute; pointer-events: none; z-index: 5; border-radius: 6px;
+  background: color-mix(in oklch, oklch(0.62 0.17 250) 16%, transparent);
+}
+.doc-marquee {
+  position: absolute; pointer-events: none; z-index: 6;
+  background: color-mix(in oklch, oklch(0.62 0.17 250) 14%, transparent);
+  border: 1px solid color-mix(in oklch, oklch(0.62 0.17 250) 35%, transparent);
+}
+/* While blocks are picked the editor's own text highlight would double the tint. */
+.doc-editor:has(.doc-block-picked) .bn-editor ::selection { background: transparent; }
+/* The block menu's colour swatches (components/doc-block-menu.tsx): BlockNote's colours by data attribute. */
+.doc-color-swatch {
+  display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px;
+  border: 1px solid var(--border); border-radius: 4px; font-size: 12px; font-weight: 600;
+}
 .doc-diagram { display: flex; justify-content: center; padding: 12px 0; overflow-x: auto; }
 .doc-diagram svg { max-width: 100%; height: auto; }
 .doc-diagram-error { color: var(--muted-foreground); font-size: 14px; }

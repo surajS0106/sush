@@ -22,6 +22,7 @@ import {
   FormattingToolbar,
   FormattingToolbarController,
   getFormattingToolbarItems,
+  SideMenuController,
   SuggestionMenuController,
   type SuggestionMenuProps,
   TableHandlesController,
@@ -60,6 +61,7 @@ import { toast } from "sonner";
 import { useTheme } from "next-themes";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { BlockMenuContext, currentBlocks, DocSideMenu, duplicateBlocks, type BlockMenuActions } from "@/components/doc-block-menu";
 import { DocByline } from "@/components/doc-byline";
 import { AskBox, CommentBox, CommentCard } from "@/components/doc-comment-boxes";
 import { DocTableHandle } from "@/components/doc-table-menu";
@@ -76,7 +78,9 @@ import { Spinner } from "@/components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { DIAGRAM_GUIDE } from "@/lib/diagram";
 import { complete, extractJson } from "@/lib/complete";
+import { selectBlocks, useBlockSelect } from "@/lib/doc-block-select";
 import { codeBlockKey } from "@/lib/doc-code-block";
+import { DOC_CODE_DARK, DOC_CODE_LIGHT } from "@/lib/doc-code-theme";
 import { SELECT_ALL_EVENT } from "@/lib/select-all";
 import {
   blocksToMarkdown,
@@ -222,16 +226,36 @@ type BlockEditor = BlockNoteEditor<typeof schema.blockSchema, typeof schema.inli
 // as blocks use them. With a light and a dark theme loaded, BlockNote writes both colours
 // on each token (--shiki-light / --shiki-dark) and index.css picks one by the app's theme.
 // BlockNote finds the pair by "light" and "dark" in their names, so both must carry them.
-// Night Owl Light (calm blues and teals, italic accents) on the light paper, Vitesse Dark
-// (soft, muted) on the dark one.
+// The themes are Sush's own, in Notion's palette (lib/doc-code-theme.ts).
 const CODE_HIGHLIGHTING = SyntaxHighlightingExtension({
-  createHighlighter: () => import("shiki").then((s) => s.createHighlighter({ themes: ["night-owl-light", "vitesse-dark"], langs: [] })),
+  createHighlighter: () => import("shiki").then((s) => s.createHighlighter({ themes: [DOC_CODE_LIGHT, DOC_CODE_DARK], langs: [] })),
 });
 
-function BlockSushi({ editor, anchor, title, onOpenChange }: { editor: BlockEditor; anchor: Anchor; title: string; onOpenChange: (open: boolean) => void }) {
+function BlockSushi({
+  editor,
+  anchor,
+  title,
+  autoOpen,
+  onOpenChange,
+}: {
+  editor: BlockEditor;
+  anchor: Anchor;
+  title: string;
+  /** Open at once (the block menu's "Suggest edits"). */
+  autoOpen?: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
   const kind = useMascot();
   const [open, setOpen] = useState(false);
   const [state, setState] = useState<{ loading: boolean; error?: string; suggestions?: Suggestion[] }>({ loading: false });
+
+  useEffect(() => {
+    if (!autoOpen) return;
+    setOpen(true);
+    onOpenChange(true);
+    void load(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoOpen]);
 
   const load = async (fresh: boolean) => {
     const block = editor.getBlock(anchor.id);
@@ -545,6 +569,119 @@ function DocToolbar({ editor, title, onAsk }: { editor: BlockEditor; title: stri
 
 const ICONS = ["📄", "📝", "📈", "💡", "🚀", "🎯", "📊", "🧭", "🛠️", "📚", "✅", "🗓️", "💬", "🔍", "🏁", "🌱", "⚡", "🧪", "🍣", "❤️"];
 
+// --- paste ------------------------------------------------------------------------------
+
+/** A fenced code block (``` or ~~~) somewhere in pasted text, with its closing fence. */
+const FENCED_CODE = /(?:^|\n)[ \t]{0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?\n[ \t]{0,3}\1[ \t]*(?:\n|$)/;
+
+/** The language a code element's classes name (`language-yaml`, `lang-bash`, `hljs yaml`). */
+function codeLanguage(el: Element): string {
+  for (const c of el.classList) {
+    const m = c.match(/^(?:language|lang)-(.+)$/);
+    if (m) return m[1];
+  }
+  return el.getAttribute("data-language") ?? el.getAttribute("data-lang") ?? "";
+}
+
+/**
+ * Pasted HTML with its preformatted text made into `<pre><code>`, the only shape BlockNote
+ * reads as a code block. Sites often send a bare `<pre>`, a `<pre>` holding several spans,
+ * or a `<div style="white-space: pre">`; BlockNote turns each of those into one paragraph per
+ * line and drops the indentation. Returns null when nothing needed changing.
+ */
+function fixPastedCode(html: string): string | null {
+  const dom = new DOMParser().parseFromString(html, "text/html");
+  const blocks = Array.from(dom.body.querySelectorAll<HTMLElement>("pre, [style*='white-space']")).filter(
+    (el) =>
+      (el.tagName === "PRE" || /white-space:\s*pre(?!-line)/i.test(el.getAttribute("style") ?? "")) &&
+      !el.parentElement?.closest("pre, [style*='white-space']"),
+  );
+  let changed = false;
+  for (const el of blocks) {
+    const only = el.childElementCount === 1 ? el.firstElementChild : null;
+    if (el.tagName === "PRE" && only?.tagName === "CODE") continue;
+    for (const br of el.querySelectorAll("br")) br.replaceWith("\n");
+    const lang = codeLanguage(only?.tagName === "CODE" ? only : el) || codeLanguage(el);
+    const pre = dom.createElement("pre");
+    const code = dom.createElement("code");
+    if (lang) code.className = `language-${lang}`;
+    code.textContent = (el.textContent ?? "").replace(/\r\n?/g, "\n").replace(/\n$/, "");
+    pre.append(code);
+    el.replaceWith(pre);
+    changed = true;
+  }
+  return changed ? dom.body.innerHTML : null;
+}
+
+/**
+ * Markdown copied from an editor where a code block was really lines of text (a Notion-like
+ * editor, or a doc where the ``` arrived as text) ends each line with `\`, Markdown's hard line
+ * break. Inside a fence that `\` is kept literally, so it came out on every line and in the
+ * language (`bash\`). Takes those marks off each fence whose lines nearly all carry them, and
+ * the blank lines that were paragraph gaps between them; other fences are left alone.
+ */
+function unescapeFencedBreaks(text: string): string {
+  const lines = text.split("\n");
+  const breaks = /[ \t]*\\$/;
+  for (let i = 0; i < lines.length; i++) {
+    const open = lines[i].match(/^[ \t]{0,3}(`{3,}|~{3,})/);
+    if (!open) continue;
+    const close = new RegExp(`^[ \\t]{0,3}${open[1][0] === "`" ? "`" : "~"}{${open[1].length},}[ \\t]*\\\\?[ \\t]*$`);
+    let end = i + 1;
+    while (end < lines.length && !close.test(lines[end])) end++;
+    if (end >= lines.length) break;
+    const body = lines.slice(i + 1, end).filter((l) => l.trim());
+    // Every line but the one before a paragraph gap carries the mark, so most of them is enough.
+    const marked = breaks.test(lines[i]) || body.filter((l) => breaks.test(l)).length * 2 > body.length;
+    if (marked) {
+      const strip = (l: string) => l.replace(breaks, "");
+      lines.splice(i, end - i + 1, strip(lines[i]), ...body.map(strip), strip(lines[end]));
+      end = i + body.length + 1;
+    }
+    i = end;
+  }
+  return lines.join("\n");
+}
+
+/**
+ * Pasting: Markdown with fenced code goes in as Markdown, and HTML has its code blocks
+ * repaired, before BlockNote's own handler. BlockNote's Markdown check misses a fence followed
+ * by `\r\n` (every Windows clipboard), so it fell back to the HTML and the fences arrived as text.
+ */
+function pasteHandler({
+  event,
+  editor,
+  defaultPasteHandler,
+}: {
+  event: ClipboardEvent;
+  editor: {
+    getTextCursorPosition(): { block: { type: string } };
+    pasteMarkdown(markdown: string): void;
+    pasteHTML(html: string): void;
+  };
+  defaultPasteHandler: () => boolean | undefined;
+}): boolean | undefined {
+  const data = event.clipboardData;
+  if (!data) return defaultPasteHandler();
+  // Inside a code block, a copy from another BlockNote editor, VS Code or files: BlockNote's own handling is right.
+  const inCode = editor.getTextCursorPosition().block.type === "codeBlock";
+  if (inCode || ["blocknote/html", "vscode-editor-data", "text/markdown", "Files"].some((t) => data.types.includes(t))) {
+    return defaultPasteHandler();
+  }
+  const plain = unescapeFencedBreaks(data.getData("text/plain").replace(/\r\n?/g, "\n"));
+  if (FENCED_CODE.test(plain)) {
+    editor.pasteMarkdown(plain);
+    return true;
+  }
+  const html = data.getData("text/html");
+  const fixed = html ? fixPastedCode(html) : null;
+  if (fixed) {
+    editor.pasteHTML(fixed);
+    return true;
+  }
+  return defaultPasteHandler();
+}
+
 /** How long after typing stops a change is saved. */
 const SAVE_DELAY = 700;
 
@@ -558,10 +695,14 @@ export interface DocEditorProps {
 
 export default function DocEditor({ doc, inChat, className }: DocEditorProps) {
   const { resolvedTheme } = useTheme();
-  const editor = useCreateBlockNote({ schema, extensions: [CODE_HIGHLIGHTING, DOC_MARKS] });
+  const editor = useCreateBlockNote({ schema, extensions: [CODE_HIGHLIGHTING, DOC_MARKS], pasteHandler });
   const rootRef = useRef<HTMLDivElement>(null);
   const [anchor, setAnchor] = useState<Anchor | null>(null);
   const menuOpen = useRef(false);
+  // Blocks picked by dragging a box over them from the margin.
+  const blockSelect = useBlockSelect(editor, rootRef);
+  // The block whose Sushi suggestions the block menu asked for.
+  const [suggestFor, setSuggestFor] = useState<string | null>(null);
   // Ctrl+Alt+M comments on the selection; the key handler below calls the latest version.
   const commentRef = useRef<() => void>(() => {});
 
@@ -613,6 +754,13 @@ export default function DocEditor({ doc, inChat, className }: DocEditorProps) {
         return;
       }
       if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+      // Duplicate the selected blocks, or the one the cursor is in, like Notion.
+      if (e.key.toLowerCase() === "d" && !e.shiftKey) {
+        e.preventDefault();
+        e.stopPropagation();
+        duplicateBlocks(editor, currentBlocks(editor));
+        return;
+      }
       const script = SCRIPT_STYLES.find((s) => SCRIPT_KEYS[s] === e.key);
       if (script && !e.shiftKey) {
         e.preventDefault();
@@ -847,6 +995,32 @@ export default function DocEditor({ doc, inChat, className }: DocEditorProps) {
     setAsking(null);
   };
 
+  // The block menu (components/doc-block-menu.tsx) acts through these: each selects the
+  // blocks' text first, so a comment or question quotes them like a selection would.
+  const blockMenu: BlockMenuActions = {
+    doc,
+    comment: (ids) => {
+      if (!selectBlocks(editor, ids) || !editor.getSelectedText().trim()) return toast.error("There's no text to comment on.");
+      openComment();
+    },
+    suggest: (id) => {
+      try {
+        editor.setTextCursorPosition(id, "end");
+      } catch {
+        return;
+      }
+      editor.focus();
+      place();
+      setSuggestFor(id);
+    },
+    ask: inChat
+      ? (ids) => {
+          selectBlocks(editor, ids);
+          openAsk();
+        }
+      : undefined,
+  };
+
   // The highlights: open comments, the passage a box is open on, and passages Sush is working on, which pulse.
   useEffect(() => {
     const marks: DocMark[] = comments.flatMap((c): DocMark[] =>
@@ -912,6 +1086,7 @@ export default function DocEditor({ doc, inChat, className }: DocEditorProps) {
   };
 
   return (
+    <BlockMenuContext.Provider value={blockMenu}>
     <div ref={rootRef} className={cn("doc-editor relative", className)}>
       <div className="doc-gutter">
         <div className="group/title">
@@ -981,7 +1156,9 @@ export default function DocEditor({ doc, inChat, className }: DocEditorProps) {
           place();
         }}
         className="doc-blocks"
+        sideMenu={false}
       >
+        <SideMenuController sideMenu={DocSideMenu} />
         <TableHandlesController tableHandle={DocTableHandle} />
         <SuggestionMenuController triggerCharacter="/" suggestionMenuComponent={SlashMenu} />
         <FormattingToolbarController
@@ -1033,13 +1210,28 @@ export default function DocEditor({ doc, inChat, className }: DocEditorProps) {
           editor={editor}
           anchor={anchor}
           title={title}
+          autoOpen={suggestFor === anchor.id}
           onOpenChange={(o) => {
             menuOpen.current = o;
-            if (!o) place();
+            if (!o) {
+              setSuggestFor(null);
+              place();
+            }
           }}
         />
       )}
+      {blockSelect.boxes.map((b, i) => (
+        <div key={i} aria-hidden className="doc-block-picked" style={{ top: b.top, left: b.left, width: b.width, height: b.height }} />
+      ))}
+      {blockSelect.marquee && (
+        <div
+          aria-hidden
+          className="doc-marquee"
+          style={{ top: blockSelect.marquee.top, left: blockSelect.marquee.left, width: blockSelect.marquee.width, height: blockSelect.marquee.height }}
+        />
+      )}
     </div>
+    </BlockMenuContext.Provider>
   );
 }
 

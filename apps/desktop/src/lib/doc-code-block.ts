@@ -147,6 +147,112 @@ function openMenu(anchor: HTMLElement, languages: Languages, current: string, pi
   return close;
 }
 
+const WRAP_ICON_PATH = '<path d="M3 6h18"/><path d="M3 12h15a3 3 0 1 1 0 6h-4"/><path d="m16 16-2 2 2 2"/><path d="M3 18h7"/>';
+const WRAP = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${WRAP_ICON_PATH}</svg>`;
+const MORE =
+  '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>';
+
+// --- wrapping: one setting for every doc's code blocks, on by default ---------------------
+
+const WRAP_KEY = "sush.docs.code-wrap";
+
+function wrapOn(): boolean {
+  try {
+    return localStorage.getItem(WRAP_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
+
+function applyWrap() {
+  document.documentElement.classList.toggle("doc-code-nowrap", !wrapOn());
+}
+
+function setWrap(on: boolean) {
+  try {
+    localStorage.setItem(WRAP_KEY, on ? "on" : "off");
+  } catch {
+    // Not remembered; this window still follows.
+  }
+  applyWrap();
+}
+
+if (typeof window !== "undefined") {
+  applyWrap();
+  // Other windows follow a change.
+  window.addEventListener("storage", (e) => {
+    if (e.key === WRAP_KEY) applyWrap();
+  });
+}
+
+/** An icon button in the bar that keeps the editor's selection when pressed. */
+function iconButton(className: string, icon: string, label: string, onClick: () => void): HTMLButtonElement {
+  const b = el("button", `doc-code-icon ${className}`, icon);
+  b.type = "button";
+  b.title = label;
+  b.setAttribute("aria-label", label);
+  b.addEventListener("mousedown", (e) => e.preventDefault());
+  b.addEventListener("click", onClick);
+  return b;
+}
+
+interface Action {
+  label: string;
+  run: () => void;
+  danger?: boolean;
+}
+
+/** The ⋯ menu: a short list of actions, fixed under its button on <body> like the language list. */
+function openActions(anchor: HTMLElement, actions: Action[], onClose: () => void): () => void {
+  const menu = el("div", "doc-code-menu doc-code-actions");
+  menu.setAttribute("role", "menu");
+  let open = true;
+  const close = () => {
+    if (!open) return;
+    open = false;
+    document.removeEventListener("mousedown", outside, true);
+    document.removeEventListener("keydown", onKey, true);
+    window.removeEventListener("resize", close);
+    window.removeEventListener("scroll", close, true);
+    menu.remove();
+    onClose();
+  };
+  const outside = (e: MouseEvent) => {
+    if (!menu.contains(e.target as Node) && !anchor.contains(e.target as Node)) close();
+  };
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      close();
+    }
+  };
+  for (const a of actions) {
+    const item = el("div", "doc-code-menu-item");
+    item.setAttribute("role", "menuitem");
+    if (a.danger) item.dataset.danger = "";
+    item.textContent = a.label;
+    item.addEventListener("mouseenter", () => (item.dataset.active = ""));
+    item.addEventListener("mouseleave", () => delete item.dataset.active);
+    item.addEventListener("mousedown", (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      close();
+      a.run();
+    });
+    menu.append(item);
+  }
+  document.body.append(menu);
+  const r = anchor.getBoundingClientRect();
+  const below = r.bottom + 4 + menu.offsetHeight <= window.innerHeight - 8;
+  menu.style.left = `${Math.max(8, Math.min(r.right - menu.offsetWidth, window.innerWidth - menu.offsetWidth - 8))}px`;
+  menu.style.top = `${below ? r.bottom + 4 : Math.max(8, r.top - 4 - menu.offsetHeight)}px`;
+  document.addEventListener("mousedown", outside, true);
+  document.addEventListener("keydown", onKey, true);
+  window.addEventListener("resize", close);
+  window.addEventListener("scroll", close, true);
+  return close;
+}
+
 /** One indent level for a language: 4 spaces where that's the convention, a tab for Go. */
 const FOUR = new Set(["python", "rust", "java", "c", "cpp", "csharp", "kotlin", "swift", "php", "powershell"]);
 function indentUnit(language: string): string {
@@ -256,6 +362,19 @@ export function codeBlockKey(view: EditorView, e: KeyboardEvent): boolean {
   return true;
 }
 
+/**
+ * The supported language a code block's language names, by id or alias, ignoring case and
+ * stray punctuation around it (`bash\`, `{yaml}`); undefined when it names none.
+ */
+export function knownLanguage(languages: Languages, name: unknown): string | undefined {
+  if (typeof name !== "string") return undefined;
+  const want = name.trim().toLowerCase().replace(/^[^\w+#]+|[^\w+#]+$/g, "");
+  if (!want) return undefined;
+  return Object.entries(languages).find(
+    ([id, { aliases }]) => id.toLowerCase() === want || aliases?.some((a) => a.toLowerCase() === want),
+  )?.[0];
+}
+
 /** The code block spec, with BlockNote's behaviour and Sush's toolbar. */
 export function codeBlockSpec(options: { defaultLanguage: string; supportedLanguages: Languages }) {
   const spec = createCodeBlockSpec(options);
@@ -270,10 +389,23 @@ export function codeBlockSpec(options: { defaultLanguage: string; supportedLangu
     ...spec,
     implementation: {
       ...spec.implementation,
+      // Highlight as the language the block is drawn as: a stored `yaml\` or `sh` would
+      // otherwise fail to load in Shiki and the block would stay uncoloured.
+      meta: {
+        ...spec.implementation.meta,
+        highlight: (block: { props: { language?: unknown } }) => {
+          const id = knownLanguage(languages, block.props.language) ?? options.defaultLanguage;
+          return id === "text" ? undefined : id;
+        },
+      },
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       render(this: unknown, block: any, editor: BlockNoteEditor<any, any, any>) {
+        // BlockNote's render throws on a language it doesn't know, which takes down the whole
+        // doc. Pasted code can bring any name (`bash\`, `yml`, `console`), so draw it as the
+        // language it names, or plain text.
+        const language = knownLanguage(languages, block.props.language) ?? options.defaultLanguage;
+        if (language !== block.props.language) block = { ...block, props: { ...block.props, language } };
         const out = base.call(this as never, block, editor);
-        const language: string = block.props.language;
         const name = languages[language]?.name ?? language;
         // The block as it is now, found from where this view sits, not from `block`. A reload
         // (replaceBlocks) gives every block a new id, but ProseMirror keeps a view whose node is
@@ -324,17 +456,35 @@ export function codeBlockSpec(options: { defaultLanguage: string; supportedLangu
           bar.append(label);
         }
 
-        const copy = el("button", "doc-code-copy", `${COPY}<span>Copy</span>`);
-        copy.type = "button";
-        copy.setAttribute("aria-label", "Copy code");
-        copy.addEventListener("mousedown", (e) => e.preventDefault());
-        copy.addEventListener("click", () => {
+        const copyCode = () =>
           navigator.clipboard.writeText(current().text).then(
             () => toast.success("Code copied"),
             () => toast.error("Couldn't copy the code"),
           );
+        bar.append(el("span", "doc-code-sep"));
+        bar.append(iconButton("doc-code-copy", COPY, "Copy code", copyCode));
+        // Wrapping is one setting for every code block (a class on <html>), so the button's
+        // pressed look comes from CSS and the bar itself never changes.
+        bar.append(iconButton("doc-code-wrap", WRAP, "Wrap lines", () => setWrap(!wrapOn())));
+        const more: HTMLButtonElement = iconButton("doc-code-more", MORE, "More actions", () => {
+          if (closeMenu) return closeMenu();
+          const actions: Action[] = [
+            { label: "Copy code", run: copyCode },
+            { label: wrapOn() ? "Don't wrap lines" : "Wrap lines", run: () => setWrap(!wrapOn()) },
+          ];
+          if (editor.isEditable) {
+            actions.push({
+              label: "Delete",
+              danger: true,
+              run: () => {
+                editor.removeBlocks([current().id]);
+                editor.focus();
+              },
+            });
+          }
+          closeMenu = openActions(more, actions, () => (closeMenu = undefined));
         });
-        bar.append(copy);
+        bar.append(more);
 
         const pre = out.dom.querySelector("pre");
         const picker = out.dom.querySelector("select")?.parentElement;

@@ -15,7 +15,7 @@ import { codeBlockSpec } from "@/lib/doc-code-block";
 /** Code block languages, keyed by Shiki's language id (what highlighting loads). */
 const LANGUAGES = {
   text: { name: "Plain text", aliases: ["txt", "plain"] },
-  bash: { name: "Shell", aliases: ["sh", "shell", "zsh"] },
+  bash: { name: "Shell", aliases: ["sh", "shell", "zsh", "shellscript", "console", "terminal"] },
   c: { name: "C" },
   cpp: { name: "C++", aliases: ["c++"] },
   csharp: { name: "C#", aliases: ["cs", "c#"] },

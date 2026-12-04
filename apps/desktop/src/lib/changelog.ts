@@ -33,6 +33,10 @@ export const UNRELEASED_SUMMARY = "Checking for and installing updates works aga
 /** Landed since the last release: the notes of the version main is building (`__APP_VERSION__`). */
 export const UNRELEASED: Change[] = [
   { kind: "fixed", text: "Checking for and downloading updates no longer fails with “Couldn't reach the update server” on networks where one of GitHub's download servers doesn't answer." },
+  { kind: "fixed", text: "Pasting text with code blocks into a doc keeps them as code blocks, indentation included, instead of breaking every line into its own paragraph and leaving the ``` marks as text." },
+  { kind: "new", title: "Block menu in docs", text: "Click the handle beside a block in a doc for a menu like Notion's: search actions, turn the block into another kind, color it, copy, duplicate (Ctrl+D), move it to another doc, delete, comment, get Sushi's suggested edits or ask Sush about it, with when the doc was last edited and the block's word count." },
+  { kind: "new", title: "Select several blocks", text: "Drag a box from a doc's margin over blocks to select them all at once, then delete, copy, duplicate, move, recolor or comment on them together." },
+  { kind: "improved", text: "Code blocks in docs look like Notion's: warm grey, colored in the same palette (shell commands red, YAML keys blue), with a toolbar at the top right for the language, Copy, Wrap lines and more. Code pasted with an odd language name no longer stops the doc from opening." },
 ];
 
 /** Released versions, newest first. */
