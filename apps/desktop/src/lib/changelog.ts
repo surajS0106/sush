@@ -28,19 +28,25 @@ export interface Release {
 }
 
 /** One line on what the version main is building is about. */
-export const UNRELEASED_SUMMARY = "An agent map for sessions that start sub-agents.";
+export const UNRELEASED_SUMMARY = "";
 
 /** Landed since the last release: the notes of the version main is building (`__APP_VERSION__`). */
-export const UNRELEASED: Change[] = [
-  {
-    kind: "new",
-    title: "Agent map",
-    text: "In Cowork, a chip in the composer shows how many sub-agents are working. Click it for the agent map: the lead and each agent, with how long it ran and the tokens it used. Click an agent for its task, model, usage and files changed, or jump to it in the chat.",
-  },
-];
+export const UNRELEASED: Change[] = [];
 
 /** Released versions, newest first. */
 const RELEASED: Release[] = [
+  {
+    version: "2.25.0",
+    date: "2026-12-07",
+    summary: "An agent map for sessions that start sub-agents.",
+    changes: [
+      {
+      kind: "new",
+      title: "Agent map",
+      text: "In Cowork, a chip in the composer shows how many sub-agents are working. Click it for the agent map: the lead and each agent, with how long it ran and the tokens it used. Click an agent for its task, model, usage and files changed, or jump to it in the chat.",
+      },
+    ],
+  },
   {
     version: "2.24.1",
     date: "2026-12-07",
