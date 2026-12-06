@@ -2,7 +2,7 @@
   "name": "desktop",
   "private": true,
   "license": "MIT",
-  "version": "2.24.1",
+  "version": "2.25.0",
   "type": "module",
   "scripts": {
     "dev": "vite",

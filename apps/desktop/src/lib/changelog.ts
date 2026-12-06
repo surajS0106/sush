@@ -28,15 +28,21 @@ export interface Release {
 }
 
 /** One line on what the version main is building is about. */
-export const UNRELEASED_SUMMARY = "A tidier voice model picker in Settings.";
+export const UNRELEASED_SUMMARY = "";
 
 /** Landed since the last release: the notes of the version main is building (`__APP_VERSION__`). */
-export const UNRELEASED: Change[] = [
-  { kind: "fixed", text: "In Settings → Voice mode, the model picker sits at the right edge of its row like the other settings, instead of floating in the middle." },
-];
+export const UNRELEASED: Change[] = [];
 
 /** Released versions, newest first. */
 const RELEASED: Release[] = [
+  {
+    version: "2.24.1",
+    date: "2026-12-07",
+    summary: "A tidier voice model picker in Settings.",
+    changes: [
+      { kind: "fixed", text: "In Settings → Voice mode, the model picker sits at the right edge of its row like the other settings, instead of floating in the middle." },
+    ],
+  },
   {
     version: "2.24.0",
     date: "2026-12-06",
