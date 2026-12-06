@@ -28,22 +28,28 @@ export interface Release {
 }
 
 /** One line on what the version main is building is about. */
-export const UNRELEASED_SUMMARY = "Ask from Cowork’s terminal, labels on approval cards saying what each action does, folder permissions in the composer, and artifacts in a panel beside the chat.";
+export const UNRELEASED_SUMMARY = "";
 
 /** Landed since the last release: the notes of the version main is building (`__APP_VERSION__`). */
-export const UNRELEASED: Change[] = [
-  { kind: "improved", text: "Press Ctrl+` to show or hide the terminal in a Cowork session. The Terminal button’s tooltip shows the shortcut." },
-  { kind: "new", title: "Ask from the terminal", text: "In Cowork’s terminal, start a line with # (or press ⌘I) to ask about what’s on screen. Sush sends the folder, your last few commands and their output, and any text you selected, and shows what it sent. Suggested commands come labeled by what they do: Enter puts one on the line to check, ⌘Enter runs it, and ones that delete or are risky always go on the line first. Answers appear as they’re written, with the model’s name and a timer, and Ctrl+C stops one." },
-  { kind: "improved", title: "Cowork permissions in the composer", text: "In a Cowork session, the permission pill next to the model picker now sets what Sush may do in the folder: Read only, Ask before changes, or Edit automatically. The old Manual/Auto switch didn’t affect edits and commands there. Its setting for connectors is still in the pill’s menu." },
-  { kind: "improved", title: "Know what a command does", text: "Cowork’s approval cards now say what each action does before you allow it: Only looks, Changes files, Deletes, or Risky (admin rights, disks, or running something downloaded). Hover the label for what it means." },
-  { kind: "improved", text: "Artifacts open in a panel beside the chat, like slides and docs, instead of a code box in the reply. HTML and SVG artifacts show as a live preview (switch to Code to see the source), Markdown is rendered, and the versions menu steps through each revision.", title: "Artifacts beside the chat" },
-  { kind: "improved", title: "Board filters", text: "Filter the Board by status, priority and folder, or add Created, Updated and Sessions from More filters. Pick several values at once, flip any filter to “is not”, see how many tasks each choice leaves, and save a set of filters by name to come back to." },
-  { kind: "fixed", text: "Text you've typed in the chat box stays there when you switch to another page, like Board or CRM, and come back." },
-  { kind: "improved", text: "Sush opens on a new chat in a tab of its own. Earlier sessions are in the sidebar." },
-];
+export const UNRELEASED: Change[] = [];
 
 /** Released versions, newest first. */
 const RELEASED: Release[] = [
+  {
+    version: "2.24.0",
+    date: "2026-12-06",
+    summary: "Ask from Cowork’s terminal, labels on approval cards saying what each action does, folder permissions in the composer, and artifacts in a panel beside the chat.",
+    changes: [
+      { kind: "improved", text: "Press Ctrl+` to show or hide the terminal in a Cowork session. The Terminal button’s tooltip shows the shortcut." },
+      { kind: "new", title: "Ask from the terminal", text: "In Cowork’s terminal, start a line with # (or press ⌘I) to ask about what’s on screen. Sush sends the folder, your last few commands and their output, and any text you selected, and shows what it sent. Suggested commands come labeled by what they do: Enter puts one on the line to check, ⌘Enter runs it, and ones that delete or are risky always go on the line first. Answers appear as they’re written, with the model’s name and a timer, and Ctrl+C stops one." },
+      { kind: "improved", title: "Cowork permissions in the composer", text: "In a Cowork session, the permission pill next to the model picker now sets what Sush may do in the folder: Read only, Ask before changes, or Edit automatically. The old Manual/Auto switch didn’t affect edits and commands there. Its setting for connectors is still in the pill’s menu." },
+      { kind: "improved", title: "Know what a command does", text: "Cowork’s approval cards now say what each action does before you allow it: Only looks, Changes files, Deletes, or Risky (admin rights, disks, or running something downloaded). Hover the label for what it means." },
+      { kind: "improved", text: "Artifacts open in a panel beside the chat, like slides and docs, instead of a code box in the reply. HTML and SVG artifacts show as a live preview (switch to Code to see the source), Markdown is rendered, and the versions menu steps through each revision.", title: "Artifacts beside the chat" },
+      { kind: "improved", title: "Board filters", text: "Filter the Board by status, priority and folder, or add Created, Updated and Sessions from More filters. Pick several values at once, flip any filter to “is not”, see how many tasks each choice leaves, and save a set of filters by name to come back to." },
+      { kind: "fixed", text: "Text you've typed in the chat box stays there when you switch to another page, like Board or CRM, and come back." },
+      { kind: "improved", text: "Sush opens on a new chat in a tab of its own. Earlier sessions are in the sidebar." },
+    ],
+  },
   {
     version: "2.23.0",
     date: "2026-12-04",
