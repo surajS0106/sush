@@ -28,10 +28,12 @@ export interface Release {
 }
 
 /** One line on what the version main is building is about. */
-export const UNRELEASED_SUMMARY = "";
+export const UNRELEASED_SUMMARY = "A tidier voice model picker in Settings.";
 
 /** Landed since the last release: the notes of the version main is building (`__APP_VERSION__`). */
-export const UNRELEASED: Change[] = [];
+export const UNRELEASED: Change[] = [
+  { kind: "fixed", text: "In Settings → Voice mode, the model picker sits at the right edge of its row like the other settings, instead of floating in the middle." },
+];
 
 /** Released versions, newest first. */
 const RELEASED: Release[] = [

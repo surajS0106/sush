@@ -2,7 +2,7 @@
   "name": "server",
   "private": true,
   "license": "MIT",
-  "version": "2.25.0",
+  "version": "2.24.1",
   "type": "module",
   "scripts": {
     "dev": "bun --watch src/index.ts",
