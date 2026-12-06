@@ -21,7 +21,7 @@ const SPRING: Transition = { type: "spring", bounce: 0, duration: 0.4 };
 /** Tools that change a file, and the input field naming it. */
 const FILE_EDITS: Record<string, string> = { fs_write: "path", fs_edit: "path", fs_delete: "path", fs_move: "to" };
 
-const STATE_LABEL: Record<AgentState, string> = {
+export const STATE_LABEL: Record<AgentState, string> = {
   starting: "Starting",
   working: "Working",
   "needs-input": "Needs your input",
@@ -30,7 +30,7 @@ const STATE_LABEL: Record<AgentState, string> = {
   stopped: "Stopped",
 };
 
-const STATE_TEXT: Record<AgentState, string> = {
+export const STATE_TEXT: Record<AgentState, string> = {
   starting: "text-muted-foreground",
   working: "text-muted-foreground",
   "needs-input": "text-amber-600 dark:text-amber-400",
@@ -39,7 +39,7 @@ const STATE_TEXT: Record<AgentState, string> = {
   stopped: "text-muted-foreground",
 };
 
-function StateIcon({ state, className }: { state: AgentState; className?: string }) {
+export function StateIcon({ state, className }: { state: AgentState; className?: string }) {
   const box = cn("flex size-4 shrink-0 items-center justify-center rounded-full", className);
   if (isActive(state) && state !== "needs-input") return <span className={box}><PixelLoader className="text-brand" /></span>;
   if (state === "needs-input") return <span className={cn(box, "bg-amber-500/15 text-amber-600 dark:text-amber-400")}><CircleAlertIcon className="size-3" /></span>;
@@ -49,7 +49,7 @@ function StateIcon({ state, className }: { state: AgentState; className?: string
 }
 
 /** Every `spawn_agent` call in the thread, with whether it came after the user's latest message. */
-function spawnCalls(messages: SushUIMessage[]): { part: DynamicToolUIPart; recent: boolean }[] {
+export function spawnCalls(messages: SushUIMessage[]): { part: DynamicToolUIPart; recent: boolean }[] {
   // A background agent's report arrives as a user message, but it isn't the user writing.
   const lastHuman = messages.findLastIndex((m) => m.role === "user" && !m.metadata?.subagentReport && !m.metadata?.compaction && !m.metadata?.planCheck);
   return messages.flatMap((m, i) =>
@@ -62,7 +62,7 @@ function spawnCalls(messages: SushUIMessage[]): { part: DynamicToolUIPart; recen
 }
 
 /** How long a sub-agent's thread has run, from its first message to its last (or now, while it works). */
-function elapsed(threadId: string, active: boolean, now: number): number | undefined {
+export function elapsed(threadId: string, active: boolean, now: number): number | undefined {
   const times = threadMessages(threadId)
     .map((m) => m.metadata?.createdAt)
     .filter((t): t is number => typeof t === "number");
@@ -70,7 +70,7 @@ function elapsed(threadId: string, active: boolean, now: number): number | undef
   return Math.max((active ? now : Math.max(...times)) - Math.min(...times), 0);
 }
 
-function formatDuration(ms: number) {
+export function formatDuration(ms: number) {
   const s = Math.round(ms / 1000);
   if (s < 60) return `${s}s`;
   const m = Math.floor(s / 60);
@@ -79,7 +79,7 @@ function formatDuration(ms: number) {
 }
 
 /** Files a sub-agent changed (successful edits, by path). */
-function filesChanged(threadId: string): number {
+export function filesChanged(threadId: string): number {
   const paths = new Set<string>();
   for (const m of threadMessages(threadId)) {
     for (const p of m.parts) {
@@ -92,7 +92,7 @@ function filesChanged(threadId: string): number {
   return paths.size;
 }
 
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 export function AgentsTray({ threadId, messages }: { threadId: string; messages: SushUIMessage[] }) {
   const calls = useMemo(() => spawnCalls(messages), [messages]);
