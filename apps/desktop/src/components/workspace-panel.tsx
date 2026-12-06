@@ -80,8 +80,12 @@ import {
   removeWorkspace,
   selectFile,
   togglePanel,
+  setWorkspaceMode,
   updateWorkspace,
+  WORKSPACE_MODES,
+  workspaceMode,
   type PanelState,
+  type WorkspaceMode,
   useFilesVersion,
   useGitInfo,
   useOpenFiles,
@@ -92,16 +96,6 @@ import {
 } from "@/lib/workspaces";
 
 // --- header -------------------------------------------------------------------------------
-
-type Mode = "read-only" | "ask" | "auto-edits";
-
-const MODES: { value: Mode; label: string; hint: string }[] = [
-  { value: "read-only", label: "Read only", hint: "Read and search; no changes, no commands" },
-  { value: "ask", label: "Ask before changes", hint: "Every edit and command needs your OK" },
-  { value: "auto-edits", label: "Edit automatically", hint: "Edits, commands, pushes and merges run; only destructive ones ask. You can undo a turn" },
-];
-
-const modeOf = (w: Workspace): Mode => (w.access === "read-only" ? "read-only" : w.approval);
 
 const COMMANDS: { value: WorkspaceCommands; label: string; hint: string }[] = [
   { value: "sandbox", label: "In the sandbox", hint: "Changes only this folder, no network" },
@@ -119,9 +113,8 @@ export function WorkspaceChip({ workspaceId }: { workspaceId: string }) {
       </span>
     );
   }
-  const setMode = (mode: Mode) => {
-    const patch = mode === "read-only" ? ({ access: "read-only" } as const) : ({ access: "workspace-write", approval: mode } as const);
-    void updateWorkspace(workspace, patch).catch((e) => toast.error(errorMessage(e)));
+  const setMode = (mode: WorkspaceMode) => {
+    void setWorkspaceMode(workspace, mode).catch((e) => toast.error(errorMessage(e)));
   };
   const setCommands = (commands: WorkspaceCommands) => {
     void updateWorkspace(workspace, { commands }).catch((e) => toast.error(errorMessage(e)));
@@ -131,7 +124,7 @@ export function WorkspaceChip({ workspaceId }: { workspaceId: string }) {
     if (!window.confirm(`Remove ${workspace.name} from Cowork? Its sessions stay, but Sush won't be able to use its files.`)) return;
     void removeWorkspace(workspace.id).catch((e) => toast.error(errorMessage(e)));
   };
-  const mode = MODES.find((m) => m.value === modeOf(workspace))!;
+  const mode = WORKSPACE_MODES.find((m) => m.value === workspaceMode(workspace))!;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -151,8 +144,8 @@ export function WorkspaceChip({ workspaceId }: { workspaceId: string }) {
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-80">
         <DropdownMenuLabel className="truncate text-xs font-normal text-muted-foreground">{workspace.root}</DropdownMenuLabel>
-        <DropdownMenuRadioGroup value={mode.value} onValueChange={(v) => setMode(v as Mode)}>
-          {MODES.map((m) => (
+        <DropdownMenuRadioGroup value={mode.value} onValueChange={(v) => setMode(v as WorkspaceMode)}>
+          {WORKSPACE_MODES.map((m) => (
             <DropdownMenuRadioItem key={m.value} value={m.value} className="flex-col items-start gap-0">
               <span>{m.label}</span>
               <span className="text-xs text-muted-foreground">{m.hint}</span>
@@ -207,11 +200,26 @@ export function WorkspaceChip({ workspaceId }: { workspaceId: string }) {
   );
 }
 
+/** Ctrl+` shows or hides the terminal, as in VS Code (Control on a Mac too, so it's spelled out there:
+ *  ⌃ is easy to misread as ⌘ or miss at tooltip size). */
+const TERMINAL_SHORTCUT = ["Ctrl", "`"];
+
 /** Header buttons that show or hide the browser, the terminal, the git graph (in a repo) and the files. */
 export function PanelToggles({ workspaceId }: { workspaceId: string }) {
   const panels = usePanels();
   const git = useGitInfo(workspaceId);
-  const toggle = (which: keyof PanelState, label: string, Icon: typeof FileIcon) => (
+  // Mounted only in a Cowork session's header, so the shortcut works only where there's a terminal.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      // `code`, not `key`: the backquote key is where it is whatever the layout types there.
+      if (!e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.code !== "Backquote") return;
+      e.preventDefault();
+      togglePanel("terminal");
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  const toggle = (which: keyof PanelState, label: string, Icon: typeof FileIcon, shortcut?: string[]) => (
     <Tooltip>
       <TooltipTrigger asChild>
         <Button
@@ -220,18 +228,40 @@ export function PanelToggles({ workspaceId }: { workspaceId: string }) {
           className={cn("size-8", panels[which] && "bg-accent text-accent-foreground")}
           aria-pressed={panels[which]}
           aria-label={label}
+          aria-keyshortcuts={shortcut ? "Control+`" : undefined}
           onClick={() => togglePanel(which)}
         >
           <Icon className="size-4" />
         </Button>
       </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
+      <TooltipContent>
+        {label}
+        {shortcut && (
+          <span className="ml-2 flex items-center gap-1">
+            {shortcut.map((key) => (
+              <kbd
+                key={key}
+                data-slot="kbd"
+                className={cn(
+                  // A quiet keycap: faint fill, hairline edge, a slightly heavier bottom edge for depth.
+                  "flex h-5 min-w-5 items-center justify-center rounded-[5px] border border-background/10 bg-background/[0.06] px-1.5 text-background/70",
+                  "shadow-[inset_0_-1px_0_color-mix(in_oklab,var(--background)_14%,transparent)]",
+                  // The backtick sits at the top of its line; nudged down so it reads as centred.
+                  key === "`" ? "font-mono text-[13px] leading-none" : "font-sans text-[11px] font-medium tracking-wide",
+                )}
+              >
+                <span className={cn("inline-block", key === "`" && "translate-y-[3px]")}>{key}</span>
+              </kbd>
+            ))}
+          </span>
+        )}
+      </TooltipContent>
     </Tooltip>
   );
   return (
     <div className="flex items-center gap-0.5">
       {toggle("browser", "Browser", GlobeIcon)}
-      {toggle("terminal", "Terminal", SquareTerminalIcon)}
+      {toggle("terminal", "Terminal", SquareTerminalIcon, TERMINAL_SHORTCUT)}
       {(git || panels.graph) && toggle("graph", "Git graph", GitGraphIcon)}
       {toggle("files", "Files", FolderTreeIcon)}
     </div>

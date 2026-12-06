@@ -580,7 +580,7 @@ function StepSheet({ thread, onClose, catalog, hasProviders, onOpenSettings, onO
           <SheetDescription>This step’s work. Answer its approvals here; the run carries on.</SheetDescription>
         </SheetHeader>
         {conversation ? (
-          <PromptInputProvider key={conversation.id}>
+          <PromptInputProvider key={conversation.id} draftKey={conversation.id}>
             <ChatView conversation={conversation} catalog={catalog} hasProviders={hasProviders} onOpenSettings={onOpenSettings} onOpenSession={onOpenSession} />
           </PromptInputProvider>
         ) : (

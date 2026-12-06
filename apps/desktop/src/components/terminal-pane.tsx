@@ -7,20 +7,71 @@
 // shell restarts in the same folder), Ctrl+L clears, ↑/↓ walk the history.
 // Tab completes file and folder names (Rust lists them, `lib/terminal-complete.ts`
 // edits the line); when several fit it lists them, and Tab/Shift+Tab cycle.
+//
+// `# question` (or ⌘I, which adds the `#`) asks the chat's model instead of the shell
+// (`lib/terminal-ask.ts`), with the folder, recent commands and their output, and any
+// selected text; the line under the question says what was sent. The answer's commands
+// carry their kind (`lib/action-kind.ts`): Enter on an empty line puts the first one on
+// the line to review, ⌘Enter runs it. One that deletes or is risky is only put on the line.
 
 import { EraserIcon, RotateCwIcon, SquareIcon, XIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { ActionKindBadge } from "@/components/tool-approval-card";
 import { TerminalFrame, TerminalHeaderButton, TerminalInput, TerminalPrompt } from "@/components/ui/Terminal";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { commandKind } from "@/lib/action-kind";
 import { api, errorMessage, type TerminalCompletion, type TerminalInfo, type Workspace } from "@/lib/tauri";
+import { askModelName, askTerminal, RECENT_COMMANDS, type AnswerPart } from "@/lib/terminal-ask";
 import { commonPrefix, completion, folderOf, quotePath, wordAt, type Word } from "@/lib/terminal-complete";
-import { cn } from "@/lib/utils";
+import { cn, isMac } from "@/lib/utils";
 import { notifyWorkspaceChanged, togglePanel } from "@/lib/workspaces";
 
+type Stream = { id: number; kind: "out" | "err" | "input" | "info"; text: string };
 type Entry =
   | { id: number; kind: "command"; cwd: string; text: string }
-  | { id: number; kind: "out" | "err" | "input" | "info"; text: string };
+  | Stream
+  | { id: number; kind: "ask"; text: string; sent: string }
+  /** `parts` is null while the model answers; `draft` is its text so far, `model` who's answering. */
+  | { id: number; kind: "answer"; parts: AnswerPart[] | null; error?: string; draft?: string; model?: string; started: number };
+
+const isStream = (e: Entry | undefined): e is Stream =>
+  !!e && (e.kind === "out" || e.kind === "err" || e.kind === "input" || e.kind === "info");
+
+const entrySize = (e: Entry) =>
+  e.kind === "answer" ? (e.parts ?? []).reduce((n, p) => n + (p.type === "text" ? p.text : p.command).length, 0) : e.text.length;
+
+const RUN_KEY = isMac ? "⌘↵" : "Ctrl+↵";
+/** A question with no answer by then is stopped. */
+const ASK_TIMEOUT_MS = 90_000;
+const ASK_KEY = isMac ? "⌘I" : "Ctrl+I";
+
+/** The last few commands run here with what they printed, oldest first. */
+function recentCommands(entries: Entry[]) {
+  const out: { command: string; output: string }[] = [];
+  // Output belongs to the command before it, never to a question.
+  let collecting = false;
+  for (const e of entries) {
+    if (e.kind === "command") {
+      collecting = !!e.text.trim();
+      if (collecting) out.push({ command: e.text, output: "" });
+    } else if (e.kind === "ask" || e.kind === "answer") {
+      collecting = false;
+    } else if (collecting && e.kind !== "info") {
+      out[out.length - 1].output += e.text;
+    }
+  }
+  return out.slice(-RECENT_COMMANDS);
+}
+
+/** What a question sends, in words, for the line under it. */
+function sentNote(commands: number, selection: boolean) {
+  const items = ["the folder path"];
+  if (commands) items.push(commands === 1 ? "the last command and its output" : `the last ${commands} commands and their output`);
+  if (selection) items.push("your selection");
+  const list = items.length > 1 ? `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}` : items[0];
+  return `Sent ${list}`;
+}
 
 /** The matches listed under the prompt after a Tab that couldn't pick one. */
 interface Suggestions {
@@ -65,16 +116,24 @@ export function TerminalPane({ workspace, className }: { workspace: Workspace; c
   const field = useRef<HTMLInputElement>(null);
   const measure = useRef<HTMLSpanElement>(null);
   const stick = useRef(true);
+  /** Text selected in the output, sent with the next question. */
+  const [selection, setSelection] = useState("");
+  /** The latest answer's first one-line command: Enter on an empty line puts it there, ⌘Enter runs it. */
+  const [offer, setOffer] = useState<string | null>(null);
+  /** Cancels the question being answered. */
+  const pending = useRef<AbortController | null>(null);
+  const [answering, setAnswering] = useState(false);
+  useEffect(() => () => pending.current?.abort(), []);
 
-  const append = (kind: Exclude<Entry["kind"], "command">, text: string) => {
+  const append = (kind: Stream["kind"], text: string) => {
     if (!text) return;
     setEntries((all) => {
       const last = all[all.length - 1];
-      let next =
-        last && last.kind === kind ? [...all.slice(0, -1), { ...last, text: last.text + text }] : [...all, { id: nextId++, kind, text }];
-      let total = next.reduce((n, e) => n + e.text.length, 0);
+      let next: Entry[] =
+        isStream(last) && last.kind === kind ? [...all.slice(0, -1), { ...last, text: last.text + text }] : [...all, { id: nextId++, kind, text }];
+      let total = next.reduce((n, e) => n + entrySize(e), 0);
       while (total > MAX_CHARS && next.length > 1) {
-        total -= next[0].text.length;
+        total -= entrySize(next[0]);
         next = next.slice(1);
       }
       return next;
@@ -149,7 +208,10 @@ export function TerminalPane({ workspace, className }: { workspace: Workspace; c
     void api.terminalInterrupt(term.id).catch((e) => append("err", `${errorMessage(e)}\n`));
   };
 
-  const clear = () => setEntries([]);
+  const clear = () => {
+    setEntries([]);
+    setOffer(null);
+  };
 
   /** Put `text` on the line in place of `from`..`to`, with the caret after it. */
   const replace = (line: string, from: number, to: number, text: string) => {
@@ -197,11 +259,81 @@ export function TerminalPane({ workspace, className }: { workspace: Workspace; c
     setSuggest({ items, word, index: -1, end: caret });
   };
 
-  const submit = () => {
-    if (!term || (!started && !exited)) return;
-    const line = input;
-    setInput("");
+  /** Ask the chat's model about `question`, with the folder, recent commands and any selection. */
+  const ask = (question: string) => {
+    if (!term) return;
+    pending.current?.abort();
+    const recent = recentCommands(entries);
+    const picked = selection.trim();
+    // Ids are taken here, not inside the updater: React runs updaters later (twice in StrictMode),
+    // and the answer is found again by this id when it arrives.
+    const askId = nextId++;
+    const answerId = nextId++;
+    const asked = { id: askId, kind: "ask", text: question, sent: sentNote(recent.length, !!picked) } as const;
+    const answer = { id: answerId, kind: "answer", parts: null, model: askModelName() ?? undefined, started: Date.now() } as const;
+    setEntries((all) => [...all, asked, answer]);
+    setSelection("");
+    setOffer(null);
+    const update = (patch: Partial<Extract<Entry, { kind: "answer" }>>) =>
+      setEntries((all) => all.map((e) => (e.id === answerId && e.kind === "answer" ? { ...e, ...patch } : e)));
+    const controller = new AbortController();
+    pending.current = controller;
+    const timer = setTimeout(() => controller.abort("timeout"), ASK_TIMEOUT_MS);
+    askTerminal(
+      { question, shell: term.shell, cwd: cwd ?? lastCwd.current, recent, selection: picked || undefined },
+      { signal: controller.signal, onText: (draft) => update({ draft }) },
+    )
+      .then((parts) => {
+        update({ parts, draft: undefined });
+        const first = parts.find((p) => p.type === "command" && !p.command.includes("\n"));
+        setOffer(first?.type === "command" ? first.command : null);
+      })
+      .catch((e) => {
+        const error = controller.signal.reason === "timeout"
+          ? `No answer after ${ASK_TIMEOUT_MS / 1000} seconds. Try again, or pick a faster model in the chat.`
+          : errorMessage(e);
+        update({ parts: [], error, draft: undefined });
+      })
+      .finally(() => {
+        clearTimeout(timer);
+        if (pending.current === controller) pending.current = null;
+        setAnswering(false);
+      });
+    setAnswering(true);
+  };
+
+  /** Put a suggested command on the line to review, with the caret at its end. */
+  const insert = (command: string) => {
+    setInput(command);
     setSuggest(null);
+    setOffer(null);
+    historyAt.current = -1;
+    field.current?.focus({ preventScroll: true });
+    requestAnimationFrame(() => field.current?.setSelectionRange(command.length, command.length));
+  };
+
+  /** Run a suggested command, unless it deletes or is risky: then it goes on the line to check first. */
+  const runSuggestion = (command: string) => {
+    const kind = commandKind(command);
+    if (kind === "deletes" || kind === "risky") {
+      const what = kind === "deletes" ? "deletes things" : "is risky";
+      if (!command.includes("\n")) {
+        insert(command);
+        append("info", `This command ${what}. Check it, then press Enter to run it.\n`);
+        return;
+      }
+      if (!window.confirm(`This command ${what}. Run it?\n\n${command}`)) return;
+    }
+    setOffer(null);
+    submit(command);
+  };
+
+  const submit = (typed?: string) => {
+    if (!term || (!started && !exited)) return;
+    const line = typed ?? input;
+    if (typed === undefined) setInput("");
+    setSuggest(null);
+    setOffer(null);
     historyAt.current = -1;
     stick.current = true;
     if (exited) {
@@ -218,6 +350,12 @@ export function TerminalPane({ workspace, className }: { workspace: Workspace; c
       const h = history.current;
       if (h[h.length - 1] !== line) h.push(line);
     }
+    // `#` starts a comment in every shell, so a line starting with it is free to be a question.
+    if (line.trimStart().startsWith("#")) {
+      const question = line.trim().replace(/^#+\s*/, "");
+      if (question) ask(question);
+      return;
+    }
     if (CLEAR.has(line.trim().toLowerCase())) {
       clear();
       return;
@@ -231,14 +369,53 @@ export function TerminalPane({ workspace, className }: { workspace: Workspace; c
     });
   };
 
+  /** ⌘I: start the line with `#` to ask, or take it off. */
+  const toggleAsk = () => {
+    const next = input.startsWith("#") ? input.replace(/^#\s?/, "") : `# ${input}`;
+    setInput(next);
+    setSuggest(null);
+    field.current?.focus({ preventScroll: true });
+    requestAnimationFrame(() => field.current?.setSelectionRange(next.length, next.length));
+  };
+  const toggleAskRef = useRef(toggleAsk);
+  toggleAskRef.current = toggleAsk;
+
+  // ⌘I right after selecting output: the selection moved focus off the line, so listen on the window.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "i" || e.target === field.current) return;
+      const sel = window.getSelection();
+      if (!sel?.toString() || !body.current?.contains(sel.anchorNode)) return;
+      e.preventDefault();
+      setSelection(sel.toString());
+      toggleAskRef.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     const ctrl = e.ctrlKey || e.metaKey;
     if (e.key === "Enter") {
       e.preventDefault();
+      if (offer && !input && cwd && !running) {
+        if (ctrl) runSuggestion(offer);
+        else insert(offer);
+        return;
+      }
       submit();
+    } else if (ctrl && e.key.toLowerCase() === "i" && !running) {
+      e.preventDefault();
+      toggleAsk();
     } else if (ctrl && e.key.toLowerCase() === "c" && !window.getSelection()?.toString() && field.current?.selectionStart === field.current?.selectionEnd) {
       e.preventDefault();
-      if (running) {
+      const orphan = !answering && entries.some((x) => x.kind === "answer" && x.parts === null);
+      if (answering) {
+        pending.current?.abort();
+      } else if (orphan) {
+        // A "Thinking…" line with no request behind it any more (an older build lost its answer): close it.
+        setEntries((all) => all.map((x) => (x.kind === "answer" && x.parts === null ? { ...x, parts: [], error: "Stopped." } : x)));
+      } else if (running) {
         append("input", "^C\n");
         restart();
       } else if (!exited && cwd) {
@@ -280,13 +457,50 @@ export function TerminalPane({ workspace, className }: { workspace: Workspace; c
   );
 
   // Output between two commands is one indented block, as in the Terminal UI.
-  const blocks: ({ key: number; command: Extract<Entry, { kind: "command" }> } | { key: number; output: Entry[] })[] = [];
+  const blocks: (
+    | { key: number; command: Extract<Entry, { kind: "command" }> }
+    | { key: number; output: Stream[] }
+    | { key: number; ask: Extract<Entry, { kind: "ask" }> }
+    | { key: number; answer: Extract<Entry, { kind: "answer" }> }
+  )[] = [];
   for (const e of entries) {
     const last = blocks[blocks.length - 1];
     if (e.kind === "command") blocks.push({ key: e.id, command: e });
+    else if (e.kind === "ask") blocks.push({ key: e.id, ask: e });
+    else if (e.kind === "answer") blocks.push({ key: e.id, answer: e });
     else if (last && "output" in last) last.output.push(e);
     else blocks.push({ key: e.id, output: [e] });
   }
+  const latestAnswer = [...entries].reverse().find((e) => e.kind === "answer")?.id;
+  const asking = !running && !exited && !!cwd && input.trimStart().startsWith("#");
+
+  const suggestion = (command: string, key: string, current: boolean) => {
+    const multiline = command.includes("\n");
+    const pill = "rounded px-1.5 py-0.5 text-xs text-stone-600 hover:bg-stone-200/70 hover:text-stone-900 disabled:opacity-40 dark:text-stone-300 dark:hover:bg-white/10 dark:hover:text-white";
+    return (
+      <div key={key} className="overflow-hidden rounded-md border border-stone-200 bg-stone-50 dark:border-white/10 dark:bg-white/3">
+        <pre className="m-0 px-2.5 py-1.5 font-mono text-xs break-words whitespace-pre-wrap text-stone-800 dark:text-stone-200">{command}</pre>
+        <div className="flex items-center gap-1 border-t border-stone-200 px-2 py-1 dark:border-white/10">
+          <ActionKindBadge kind={commandKind(command)} />
+          <span className="flex-1" />
+          {!multiline && (
+            <button type="button" className={pill} onMouseDown={(e) => e.preventDefault()} onClick={() => insert(command)}>
+              Insert{current && <kbd className="ml-1.5 font-sans opacity-60">↵</kbd>}
+            </button>
+          )}
+          <button
+            type="button"
+            className={pill}
+            disabled={running || !cwd}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => runSuggestion(command)}
+          >
+            Run{current && <kbd className="ml-1.5 font-sans opacity-60">{RUN_KEY}</kbd>}
+          </button>
+        </div>
+      </div>
+    );
+  };
 
   return (
     <TerminalFrame
@@ -298,7 +512,7 @@ export function TerminalPane({ workspace, className }: { workspace: Workspace; c
       }
       actions={
         <>
-          {action("Stop (Ctrl+C)", SquareIcon, restart, !running)}
+          {action("Stop (Ctrl+C)", SquareIcon, () => (answering ? pending.current?.abort() : restart()), !running && !answering)}
           {action("Clear (Ctrl+L)", EraserIcon, clear)}
           {action("Restart shell", RotateCwIcon, restart, !term)}
           {action("Close terminal", XIcon, () => togglePanel("terminal", false))}
@@ -317,7 +531,10 @@ export function TerminalPane({ workspace, className }: { workspace: Workspace; c
             stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
           }}
           onMouseUp={() => {
-            if (!window.getSelection()?.toString()) field.current?.focus({ preventScroll: true });
+            const picked = window.getSelection()?.toString() ?? "";
+            // A selection stays to go with the next question (until it's asked or dropped).
+            if (picked.trim()) setSelection(picked);
+            else field.current?.focus({ preventScroll: true });
           }}
         >
           <span ref={measure} aria-hidden className="pointer-events-none invisible absolute whitespace-pre">
@@ -329,6 +546,37 @@ export function TerminalPane({ workspace, className }: { workspace: Workspace; c
                 <TerminalPrompt {...promptParts(b.command.cwd)} />
                 {b.command.text}
               </p>
+            ) : "ask" in b ? (
+              <div key={b.key} className="mt-2 first:mt-0">
+                <p className="break-words whitespace-pre-wrap text-stone-800 dark:text-stone-200">
+                  <span className="mr-2 text-brand">#</span>
+                  {b.ask.text}
+                </p>
+                <p className="pl-4 font-sans text-xs text-stone-400 dark:text-stone-500">{b.ask.sent}</p>
+              </div>
+            ) : "answer" in b ? (
+              <div key={b.key} className="mt-1.5 ml-1 flex flex-col gap-2 border-l-2 border-brand/40 py-0.5 pl-3 font-sans text-[13px]">
+                {b.answer.parts === null ? (
+                  <>
+                    {b.answer.draft && (
+                      <p className="break-words whitespace-pre-wrap text-stone-700 dark:text-stone-300">{b.answer.draft}</p>
+                    )}
+                    <AnswerStatus answer={b.answer} />
+                  </>
+                ) : b.answer.error ? (
+                  <p className="text-red-600 dark:text-red-400">{b.answer.error}</p>
+                ) : (
+                  b.answer.parts.map((p, i) =>
+                    p.type === "text" ? (
+                      <p key={i} className="break-words whitespace-pre-wrap text-stone-700 dark:text-stone-300">
+                        {p.text}
+                      </p>
+                    ) : (
+                      suggestion(p.command, String(i), b.answer.id === latestAnswer && p.command === offer)
+                    ),
+                  )
+                )}
+              </div>
             ) : (
               <pre key={b.key} className="m-0 pl-3 font-[inherit] break-words whitespace-pre-wrap">
                 {b.output.map((e) => (
@@ -362,8 +610,32 @@ export function TerminalPane({ workspace, className }: { workspace: Workspace; c
               }}
               onKeyDown={onKeyDown}
               aria-label={running ? "Input for the running command" : "Command"}
-              placeholder={exited ? "Press Enter to restart" : !started ? "Starting…" : undefined}
+              placeholder={exited ? "Press Enter to restart" : !started ? "Starting…" : cwd ? `# to ask Sush (${ASK_KEY})` : undefined}
             />
+          )}
+          {asking ? (
+            <p className="mt-1 flex flex-wrap items-center gap-x-1 pl-3 font-sans text-xs text-stone-400 dark:text-stone-500">
+              Enter asks the chat’s model. {sentNote(recentCommands(entries).length, !!selection.trim()).replace("Sent", "Sends")}.
+              {selection.trim() && (
+                <button
+                  type="button"
+                  className="underline-offset-2 hover:text-stone-700 hover:underline dark:hover:text-stone-200"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => setSelection("")}
+                >
+                  Leave out the selection
+                </button>
+              )}
+            </p>
+          ) : (
+            offer &&
+            !input &&
+            cwd &&
+            !running && (
+              <p className="mt-1 pl-3 font-sans text-xs text-stone-400 dark:text-stone-500">
+                ↵ puts the suggested command on the line · {RUN_KEY} runs it
+              </p>
+            )
           )}
           {suggest && (
             <div
@@ -399,5 +671,21 @@ export function TerminalPane({ workspace, className }: { workspace: Workspace; c
         </div>
       )}
     </TerminalFrame>
+  );
+}
+
+/** Under an answer that's still coming: who's answering, for how long, and how to stop it. */
+function AnswerStatus({ answer }: { answer: { model?: string; started: number; draft?: string } }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const seconds = Math.max(0, Math.floor((now - answer.started) / 1000));
+  return (
+    <p className="text-xs text-stone-400 dark:text-stone-500">
+      <span className={cn(!answer.draft && "animate-pulse italic")}>{answer.draft ? "Answering" : "Thinking"}…</span>
+      {answer.model && ` · ${answer.model}`} · {seconds}s · Ctrl+C to stop
+    </p>
   );
 }

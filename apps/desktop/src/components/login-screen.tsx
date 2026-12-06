@@ -1,13 +1,15 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
-import { authClient } from "@/lib/auth";
+import { AUTH_URL, authClient } from "@/lib/auth";
 
 type Mode = "sign-in" | "sign-up";
+
+const UNREACHABLE = "Can't reach the auth server. Is it running?";
 
 export function LoginScreen() {
   const [mode, setMode] = useState<Mode>("sign-in");
@@ -16,6 +18,33 @@ export function LoginScreen() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const unreachable = error === UNREACHABLE;
+
+  // An unreachable server is a passing state: check every couple of seconds and take the error down
+  // once it answers, so it doesn't stay up after the server has come back.
+  useEffect(() => {
+    if (!unreachable) return;
+    let stopped = false;
+    const check = async () => {
+      try {
+        const res = await fetch(`${AUTH_URL}/api/auth/ok`, { signal: AbortSignal.timeout(1500) });
+        if (res.ok && !stopped) setError((e) => (e === UNREACHABLE ? null : e));
+      } catch {
+        // Still down.
+      }
+    };
+    const timer = setInterval(() => void check(), 2000);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+    };
+  }, [unreachable]);
+
+  // Changing what's typed answers whatever the error was about.
+  const edit = (set: (v: string) => void) => (e: React.ChangeEvent<HTMLInputElement>) => {
+    set(e.target.value);
+    if (error && !unreachable) setError(null);
+  };
 
   const signingUp = mode === "sign-up";
 
@@ -29,7 +58,7 @@ export function LoginScreen() {
         : await authClient.signIn.email({ email: email.trim(), password });
       if (error) setError(error.message ?? error.statusText ?? "Something went wrong");
     } catch {
-      setError("Can't reach the auth server. Is it running?");
+      setError(UNREACHABLE);
     } finally {
       setPending(false);
     }
@@ -63,7 +92,7 @@ export function LoginScreen() {
                 autoComplete="name"
                 required
                 value={name}
-                onChange={(e) => setName(e.target.value)}
+                onChange={edit(setName)}
                 disabled={pending}
               />
             </div>
@@ -78,7 +107,7 @@ export function LoginScreen() {
               required
               autoFocus
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              onChange={edit(setEmail)}
               disabled={pending}
             />
           </div>
@@ -91,7 +120,7 @@ export function LoginScreen() {
               minLength={8}
               required
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
+              onChange={edit(setPassword)}
               disabled={pending}
             />
             {signingUp && <p className="text-xs text-muted-foreground">At least 8 characters.</p>}

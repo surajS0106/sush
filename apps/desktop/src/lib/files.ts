@@ -12,6 +12,7 @@ import { useSyncExternalStore } from "react";
 
 // Only called, never read at load, so these modules importing each other is fine.
 import { closeDoc } from "@/lib/docs";
+import { closeArtifact } from "@/lib/artifacts";
 import { closeDeck } from "@/lib/slides";
 import { createStore } from "@/lib/store";
 import { api, errorMessage, type ToolSpec } from "@/lib/tauri";
@@ -183,6 +184,7 @@ function setPanel(threadId: string, state: FilePanelState | null) {
 /** Show a file beside the chat, in place of an open doc or deck. */
 export function openFile(threadId: string, name: string, version: number | null = null) {
   closeDoc(threadId);
+  closeArtifact(threadId);
   closeDeck(threadId);
   setPanel(threadId, { key: fileKey(name), version, expanded: panels.get().get(threadId)?.expanded ?? false });
 }

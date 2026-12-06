@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 
+import { BoardFilterBar } from "@/components/board-filters";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
@@ -40,8 +41,10 @@ import {
   columnsFor,
   createTask,
   deleteTask,
+  activeClauses,
   focusTask,
   getTask,
+  matchesClauses,
   moveTask,
   PRIORITIES,
   setBoardView,
@@ -64,6 +67,8 @@ import { cn, isMobile } from "@/lib/utils";
 import { useWorkspaces } from "@/lib/workspaces";
 import type { Workspace } from "@/lib/tauri";
 
+const NO_FOLDER = "none";
+
 /** What the dialog is open on: an existing task, or a new one. */
 type Editing = { task: Task } | { draft: TaskDraft };
 
@@ -73,8 +78,6 @@ const SORTS: { id: BoardSort; label: string }[] = [
   { id: "created", label: "Recently created" },
   { id: "title", label: "Title" },
 ];
-
-const NO_FOLDER = "none";
 
 export function BoardPage({
   onStartTask,
@@ -103,9 +106,11 @@ export function BoardPage({
   const folderName = (id: string | undefined) => (id ? workspaces.find((w) => w.id === id)?.name : undefined);
 
   const q = query?.trim().toLowerCase() ?? "";
+  const clauses = activeClauses(view);
+  const now = Date.now();
   const scoped = all.filter(
     (t) =>
-      (view.folder === undefined || (t.workspaceId ?? "") === view.folder) &&
+      matchesClauses(t, clauses, liveSessions(t).length, now) &&
       (!q || t.title.toLowerCase().includes(q) || t.description.toLowerCase().includes(q)),
   );
   const open = scoped.filter((t) => t.status !== "done");
@@ -122,13 +127,18 @@ export function BoardPage({
   );
   const tasksIn = (column: ColumnId) => sorted.filter((t) => columnOf(t, view.groupBy) === column);
 
+  // A new task starts in what the filters single out ("Folder is Portfolio"), so it stays in view.
+  const only = (field: "status" | "priority" | "folder") => {
+    const c = clauses.find((x) => x.field === field);
+    return c && !c.not && c.values.length === 1 ? c.values[0] : undefined;
+  };
   const newTask = (column?: ColumnId) => {
     const draft: TaskDraft = {
       title: "",
       description: "",
-      priority: "medium",
-      status: "todo",
-      workspaceId: view.folder || undefined,
+      priority: (only("priority") as Priority | undefined) ?? "medium",
+      status: (only("status") as TaskStatus | undefined) ?? "todo",
+      workspaceId: only("folder") || undefined,
     };
     if (column) {
       if (view.groupBy === "status") draft.status = column as TaskStatus;
@@ -138,8 +148,8 @@ export function BoardPage({
     setEditing({ draft });
   };
 
-  const usedFolders = workspaces.filter((w) => all.some((t) => t.workspaceId === w.id));
-  const folderLabel = view.folder === undefined ? "All folders" : view.folder === "" ? "No folder" : (folderName(view.folder) ?? "Removed folder");
+  // The bar opens by itself while filters apply, until it's closed.
+  const showFilters = view.showFilters ?? clauses.length > 0;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -180,29 +190,22 @@ export function BoardPage({
             </button>
           </div>
         )}
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="sm" className="text-muted-foreground">
-              <ListFilterIcon />
-              {view.folder === undefined ? "Filter" : folderLabel}
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-52">
-            <DropdownMenuLabel className="text-xs text-muted-foreground">Folder</DropdownMenuLabel>
-            <DropdownMenuRadioGroup
-              value={view.folder === undefined ? "*" : view.folder || NO_FOLDER}
-              onValueChange={(v) => setBoardView({ folder: v === "*" ? undefined : v === NO_FOLDER ? "" : v })}
-            >
-              <DropdownMenuRadioItem value="*">All folders</DropdownMenuRadioItem>
-              <DropdownMenuRadioItem value={NO_FOLDER}>No folder</DropdownMenuRadioItem>
-              {usedFolders.map((w) => (
-                <DropdownMenuRadioItem key={w.id} value={w.id}>
-                  {w.name}
-                </DropdownMenuRadioItem>
-              ))}
-            </DropdownMenuRadioGroup>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-pressed={showFilters}
+          aria-label={clauses.length ? `Filters, ${clauses.length} active` : "Filters"}
+          onClick={() => setBoardView({ showFilters: !showFilters })}
+          className={cn("text-muted-foreground", showFilters && "bg-muted text-foreground")}
+        >
+          <ListFilterIcon />
+          Filter
+          {clauses.length > 0 && (
+            <span className="rounded-full bg-primary px-1.5 text-[11px] leading-4 font-medium text-primary-foreground tabular-nums">
+              {clauses.length}
+            </span>
+          )}
+        </Button>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button variant="ghost" size="sm" className="text-muted-foreground">
@@ -250,6 +253,16 @@ export function BoardPage({
           New task
         </Button>
       </header>
+
+      {showFilters && (
+        <BoardFilterBar
+          view={view}
+          tasks={all}
+          shown={shown.length}
+          workspaces={workspaces}
+          sessionCount={(t) => liveSessions(t).length}
+        />
+      )}
 
       {view.layout === "board" ? (
         <BoardColumns

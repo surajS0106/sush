@@ -39,7 +39,8 @@ import { ActivityGroup, groupParts } from "@/components/activity-group";
 import { AgentsTray } from "@/components/agents-tray";
 import { PlanTray } from "@/components/plan-tray";
 import { BranchCard, BranchTray, latestBranchCall } from "@/components/branch-card";
-import { ArtifactPart, citationComponents, CitedSourceList } from "@/components/artifact-sources";
+import { ArtifactCard, ArtifactPanel } from "@/components/artifact-panel";
+import { citationComponents, CitedSourceList } from "@/components/artifact-sources";
 import { CompactSushi } from "@/components/compact-sushi";
 import { OutOfCreditsCard } from "@/components/out-of-credits";
 import { CompactionDivider } from "@/components/compaction-divider";
@@ -77,7 +78,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import type { ProviderModels } from "@/hooks/use-providers";
 import { BRANCH_STATUS, type ToolResult } from "@/lib/agent";
 import { setAppearance } from "@/lib/appearance";
-import { ARTIFACT_WRITE, artifactViews, type ArtifactView } from "@/lib/artifacts";
+import { ARTIFACT_WRITE, artifactViews, autoOpenArtifact, latestArtifact, useArtifactPanel, type ArtifactView } from "@/lib/artifacts";
 import { useSession } from "@/lib/auth";
 import { citedSources, splitPhotos, stripCitations } from "@/lib/citations";
 import { autoPlacedPhotos, placedPhotos } from "@/lib/topic";
@@ -209,6 +210,14 @@ export function ChatView({ conversation, catalog, hasProviders, onOpenSettings, 
     }
     return ends;
   }, [messages]);
+  // Artifacts: each card shows its versions up to that call, so the history is built from the whole chat.
+  // The one open beside the chat takes the side panel's place, like a deck.
+  const artifacts = useMemo(() => artifactViews(messages), [messages]);
+  useEffect(() => {
+    for (const view of artifacts.values()) autoOpenArtifact(id, view);
+  }, [id, artifacts]);
+  const artifactPanel = useArtifactPanel(id);
+  const openArtifactView = artifactPanel ? latestArtifact(artifacts, artifactPanel.id) : undefined;
   // Slides: the deck open beside the chat takes the side panel's place.
   const decks = useMemo(() => deckViews(messages), [messages]);
   // Cowork: the latest branch_status call is the live pull request card.
@@ -239,7 +248,9 @@ export function ChatView({ conversation, catalog, hasProviders, onOpenSettings, 
   }, [id, messages, wordFiles]);
   const filePanel = useFilePanel(id);
   const openFileVersions = filePanel ? wordFiles.byName.get(filePanel.key) : undefined;
-  const panel = filePanel && openFileVersions ? (
+  const panel = openArtifactView ? (
+    <ArtifactPanel key="artifact" threadId={id} artifact={openArtifactView} />
+  ) : filePanel && openFileVersions ? (
     <FilePanel key="file" threadId={id} versions={openFileVersions} />
   ) : docPanel && openDocId ? (
     <DocPanel key="doc" threadId={id} docId={openDocId} call={docs.latest.get(openDocId) ?? (panelCall?.edit ? undefined : panelCall)} editing={docs.editing.get(openDocId)} reading={docs.reading.has(openDocId)} />
@@ -250,7 +261,7 @@ export function ChatView({ conversation, catalog, hasProviders, onOpenSettings, 
   ) : watching ? (
     <SharedPanel key="shared" share={watching} changed={changedPaths} />
   ) : null;
-  const hideChat = filePanel && openFileVersions ? filePanel.expanded : docPanel ? docPanel.expanded : !!openDeck && !!deckPanel?.expanded;
+  const hideChat = openArtifactView ? !!artifactPanel?.expanded : filePanel && openFileVersions ? filePanel.expanded : docPanel ? docPanel.expanded : !!openDeck && !!deckPanel?.expanded;
 
   const submit = (msg: PromptInputMessage, opts?: { image?: boolean }) => {
     if (!msg.text.trim() && msg.files.length === 0) return;
@@ -351,8 +362,6 @@ export function ChatView({ conversation, catalog, hasProviders, onOpenSettings, 
     regenerate(id);
   };
 
-  // Each artifact card shows its versions up to that call, so the history is built from the whole chat.
-  const artifacts = useMemo(() => artifactViews(messages), [messages]);
 
   const lastAssistantId = messages.findLast((m) => m.role === "assistant")?.id;
   // Waiting for the first token: nothing visible has arrived yet.
@@ -778,9 +787,9 @@ function TranscriptResizer() {
 function WorkspaceFrame({ workspace, panel, hideChat, children }: WorkspaceFrameProps) {
   const chat = useRef<HTMLDivElement>(null);
   const reduceMotion = useReducedMotion();
-  // When the doc drawer opens or closes, the chat takes its new width at once (it never reflows while
+  // When the doc or artifact drawer opens or closes, the chat takes its new width at once (it never reflows while
   // the drawer moves) and is drawn where it was, then glides to its new place on the drawer's curve.
-  const docOpen = isValidElement(panel) && panel.key === "doc";
+  const docOpen = isValidElement(panel) && (panel.key === "doc" || panel.key === "artifact");
   const was = useRef(docOpen);
   const width = useRef(0);
   // Set when the drawer opens or closes: the chat's width before, until the change it causes is seen.
@@ -823,7 +832,7 @@ function WorkspaceFrame({ workspace, panel, hideChat, children }: WorkspaceFrame
       {/* Clips the doc drawer while it slides past the right edge; a closing drawer is pinned to this row. */}
       <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
         <div ref={chat} className={cn("flex min-h-0 min-w-0 flex-1 flex-col", hideChat && "hidden")}>{children}</div>
-        {/* Lets a panel with an exit animation (the doc drawer) finish it before it unmounts; the rest leave at once. */}
+        {/* Lets a panel with an exit animation (the doc and artifact drawers) finish it before it unmounts; the rest leave at once. */}
         <AnimatePresence initial={false}>{panel}</AnimatePresence>
       </div>
     </CurrentWorkspace.Provider>
@@ -1167,7 +1176,8 @@ const ChatMessage = memo(function ChatMessage({
         );
       case "dynamic-tool":
         if (part.toolName === ARTIFACT_WRITE) {
-          return <ArtifactPart key={key} part={part} view={artifacts.get(part.toolCallId)} />;
+          const view = artifacts.get(part.toolCallId);
+          return <ArtifactCard key={key} threadId={threadId} part={part} view={view} latest={view && latestArtifact(artifacts, view.id)} />;
         }
         if (part.toolName === BRANCH_STATUS && part.toolCallId === branchCall) {
           return <BranchCard key={key} part={part} threadId={threadId} />;

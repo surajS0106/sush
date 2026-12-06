@@ -1701,6 +1701,8 @@ export const api = {
   /** The URL to frame a connector's own widget at, holding this tool call's result. */
   connectorWidget: (id: string, uri: string, input: unknown, output: unknown, dark: boolean) =>
     invoke<string>("connector_widget", { id, uri, input: input ?? {}, output: output ?? {}, dark }),
+  /** An HTML or SVG artifact served sandboxed, to frame beside the chat. */
+  artifactPage: (html: string) => invoke<string>("artifact_page", { html }),
   /** `undefined` keeps a stored value, `""` clears it. */
   connectorSaveSecrets: (id: string, url: string, secrets: { token?: string; clientSecret?: string }) =>
     invoke<void>("connector_save_secrets", { id, url, token: secrets.token ?? null, clientSecret: secrets.clientSecret ?? null }),

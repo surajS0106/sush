@@ -284,7 +284,7 @@ function NotebookView({ notebook, onBack, catalog, hasProviders, onOpenSettings,
   }, [due, settling, key, notebook.id]);
 
   return (
-    <PromptInputProvider key={chat?.id ?? "none"}>
+    <PromptInputProvider key={chat?.id ?? "none"} draftKey={chat?.id}>
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="flex h-12 shrink-0 items-center gap-2 border-b px-3">
         <Button variant="ghost" size="sm" onClick={onBack}>

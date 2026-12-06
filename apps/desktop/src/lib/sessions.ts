@@ -380,6 +380,9 @@ export function setSessionResearch(id: string, on: boolean) {
 /** Each provider's wire format, which decides the thinking options a run can send. */
 const formats = new Map<string, WireFormat>();
 
+/** A provider's wire format, once the provider list has loaded. */
+export const providerFormat = (id: string) => formats.get(id);
+
 export function setProviderFormats(providers: { id: string; format: WireFormat }[]) {
   for (const p of providers) formats.set(p.id, p.format);
 }

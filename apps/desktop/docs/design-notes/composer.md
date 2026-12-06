@@ -1,8 +1,14 @@
 # Composer — Design Notes
 
-Last updated: 2026-11-30
+Last updated: 2026-12-06
 
 ## What changed
+
+### 2026-12-06
+- In a Cowork session the composer's permission pill is the folder's mode picker (Read only / Ask / Auto) instead of the Manual/Auto switch. It opens a menu with the three modes and their hints, plus a "Run connectors without asking" row that keeps the old switch's setting (`FolderModePicker` in `src/components/permission-mode-picker.tsx`; `PermissionModePicker` takes `workspaceId` from `src/components/composer.tsx`). Plain chats keep the switch.
+- The mode list, `workspaceMode` and `setWorkspaceMode` moved from the header's folder chip into `src/lib/workspaces.ts`, so the chip and the composer share one definition (`src/components/workspace-panel.tsx`).
+- Typed text in the composer survives leaving the page (Board, CRM, any other sidebar page) and coming back. `PromptInputProvider` takes an optional `draftKey`; its text is copied into a module-level `drafts` map on every change and read back on mount, winning over `initialInput` once the key has a draft (`src/components/ai-elements/prompt-input.tsx`).
+- The session composer keys drafts by conversation id, or by `<conversation>:<prefill id>` while a prefill is active, so a new prefill (for example a board task's "Start session") still lands in the box. The shared-session composer uses `shared:<thread>`; the CRM ask, workflow and notebook chats use their conversation id (`src/App.tsx`, `src/components/crm-ask.tsx`, `src/components/workflows-page.tsx`, `src/components/notebooks-page.tsx`).
 
 ### 2026-11-30
 - In the model picker's full list, a model's warning icon now shows its saved problem on hover (`title`), not only as an `aria-label` (`src/components/model-picker.tsx`). The reason (for example out of credits) was otherwise unreadable without a screen reader.
@@ -24,6 +30,10 @@ Last updated: 2026-11-30
 
 ## Why
 
+The Manual/Auto switch only covers connector and app tools (`runsWithoutApproval`, `src/lib/agent.ts`). Cowork's edits and commands follow the folder's mode, decided in Rust, and that setting lived only in a small chip at the far right of the header. So in Cowork the one visible permission control had no effect on what asked, and the one that did was hard to find. The pill now shows the setting that applies where you are looking. The trade-off is that the connector setting, which is global, moves one click deeper in Cowork; its row says it applies in every chat so the scope isn't hidden.
+
+Each page renders its own subtree, so opening Board unmounted the chat's `PromptInputProvider` and its `useState` went with it, losing a half-written message. Keeping drafts outside React per key fixes that without lifting composer state into `App`, and keying by conversation also gives each chat its own draft when switching between chats. The trade-offs: drafts last for the window's lifetime only (not across reloads or windows), and attachments are not kept, since their blob URLs are revoked on unmount.
+
 The model picker sits in the composer footer next to the permission mode pill. When the mode is Auto, that pill is brand-tinted (`bg-brand/12 text-brand`, `src/components/permission-mode-picker.tsx`). Beside it, the model picker's muted grey label on a nearly transparent pill read as a disabled control even though it is always interactive. Using near-foreground text marks it as live while the 90% opacity keeps it a step quieter than the message input. The trade-off is slightly more visual weight in the footer.
 
 With several providers open, the list ran long and pushed later providers out of view. Collapsing the groups makes the first view a short list of providers, and the "Using" row still names the current model. The trade-offs are an extra click to reach a model when not searching, and a provider's load error stays hidden until its group is opened.
@@ -40,6 +50,9 @@ A composer in a side panel or a narrow window section is narrow even when the wi
 
 ## What makes it stand out
 
+- The Cowork pill and the header chip read and write the same workspace record through one shared mode list, so they can't disagree, and a change in either shows in the other and in other windows (`updateWorkspace` broadcasts).
+- Drafts are per conversation rather than one global box, so switching chats never carries text into the wrong one.
+- A prefill gets its own draft slot, so editing a prefilled prompt and coming back keeps the edits, while a fresh prefill still replaces the box.
 - Search ignores collapsed state, so typing finds a model in any provider without opening its group first.
 - Every footer control sizes by the footer's container width (`@sm`, `@md`), so the footer lays out the same in a side panel as in a narrow window, and the model pill keeps a floor wide enough for its logo and chevron.
 - The empty message is gated on search or a truly empty catalog. cmdk counts rendered rows, so collapsed groups would otherwise show "No models found" above a list of providers that do have models.

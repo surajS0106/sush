@@ -77,6 +77,7 @@ import {
   useRunningToolCalls,
   type ToolResult,
 } from "@/lib/agent";
+import { actionKind } from "@/lib/action-kind";
 import { parseAskUserInput, type AskUserOutput } from "@/lib/ask-user";
 import { parseAutomationSave } from "@/lib/automation-save";
 import { createAutomation, describeSchedule, formatWhen, nextRunOf } from "@/lib/automations";
@@ -863,6 +864,7 @@ function WorkspacePart({ part, canAnswer, onResult, onApprove }: ToolPartProps) 
       return (
         <WorkspaceApprovalCard
           {...workspaceRequest(part.toolName, input, workspace?.commands === "desktop" ? null : sandbox)}
+          kind={actionKind(part.toolName, input)}
           onAllow={allow}
           onAllowAll={allowAll}
           onDeny={() => onResult({ errorText: DENIED })}

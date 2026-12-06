@@ -713,6 +713,11 @@ html[data-resizing] * {
   color: var(--shiki-dark) !important;
 }
 
+/* The artifact panel's code view: shiki tokens per line (`CodeLines`), light colours inline. */
+.dark .artifact-code span[style] {
+  color: var(--shiki-dark) !important;
+}
+
 /* The composer's glass, picked in Settings → General → Appearance (`data-glass` on <html>, lib/appearance.ts).
    The card is its surface color at --glass-alpha, mixed with --glass-tint of the accent, over a blur of the
    transcript scrolling behind it. */

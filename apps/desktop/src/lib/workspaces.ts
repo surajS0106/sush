@@ -82,6 +82,22 @@ export async function updateWorkspace(
   return updated;
 }
 
+/** What Sush may do in a folder: the folder chip's and the Cowork composer's one setting. */
+export type WorkspaceMode = "read-only" | "ask" | "auto-edits";
+
+export const WORKSPACE_MODES: { value: WorkspaceMode; label: string; short: string; hint: string }[] = [
+  { value: "read-only", label: "Read only", short: "Read only", hint: "Read and search; no changes, no commands" },
+  { value: "ask", label: "Ask before changes", short: "Ask", hint: "Every edit and command needs your OK" },
+  { value: "auto-edits", label: "Edit automatically", short: "Auto", hint: "Edits, commands, pushes and merges run; only destructive ones ask. You can undo a turn" },
+];
+
+export const workspaceMode = (w: Workspace): WorkspaceMode => (w.access === "read-only" ? "read-only" : w.approval);
+
+export function setWorkspaceMode(workspace: Workspace, mode: WorkspaceMode) {
+  const patch = mode === "read-only" ? ({ access: "read-only" } as const) : ({ access: "workspace-write", approval: mode } as const);
+  return updateWorkspace(workspace, patch);
+}
+
 /** Forget a workspace; its sessions stay but lose file access. */
 export async function removeWorkspace(id: string) {
   await api.workspaceRemove(id);

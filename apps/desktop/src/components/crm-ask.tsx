@@ -85,7 +85,7 @@ export function CrmAskPanel({
         </Button>
       </header>
       {conversation && (
-        <PromptInputProvider key={conversation.id}>
+        <PromptInputProvider key={conversation.id} draftKey={conversation.id}>
         <ChatView
           key={conversation.id}
           conversation={conversation}

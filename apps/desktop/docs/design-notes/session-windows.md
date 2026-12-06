@@ -1,8 +1,11 @@
 # Session Windows (Tab Tear-off) — Design Notes
 
-Last updated: 2026-11-29
+Last updated: 2026-12-06
 
 ## What changed
+
+### 2026-12-06
+- The main window opens on a new chat at launch instead of the tab that was active when the app last closed. `App.tsx` picks the first session in a lazy `useState` before `useConversations()`, so the first render already sees it: `getOrCreateEmptyConversation()` in the `main` window (an untouched chat is reused, so relaunching doesn't add empty ones), `lastActiveTab()` in a `session-*` window, which still opens on the tab dragged into it. The main window's strip is reset to that one tab (`onlyTab` in `session-tabs.tsx`); the tabs from the last run are not restored, and their sessions stay in the sidebar.
 
 ### 2026-11-29
 - + (New tab) and Ctrl+T always open a tab now. Before, they did nothing on a blank "New chat" tab: `getOrCreateEmptyConversation` handed back that same untouched chat, and `openInNewTab` ignores the active id. When the empty chat was open in a different tab, they switched to that tab instead. The function now takes a `skip` list (`src/lib/store.ts`). The new-tab paths in `App.tsx` (`startChat`, `startCowork`, `startInProject` when not `inPlace`) pass the strip's open ids, so an untouched chat is reused only if no tab shows it. Otherwise a fresh one is made. Paths that open in place (leaving incognito, a prefilled request, a board task) still reuse the open blank chat.
@@ -33,6 +36,8 @@ Each webview keeps its own in-memory copy of the store for synchronous reads. A 
 Cowork panel visibility stays per window. If it followed every window, opening the browser pane in one window would open it everywhere, and the single native browser webview would jump between windows.
 
 Reusing an untouched chat keeps empty sessions from piling up, but a new tab is a promise the user can see. A blank tab already open doesn't count as spare, so a second empty chat can now exist. That costs nothing: the sidebar lists only chats with messages.
+
+Opening on a new chat matches what people do first after launching: ask something new. Reopening the last session made them reach for New every time. A strip of last run's tabs is clutter at that point; those sessions are still in the sidebar.
 
 ## What makes it stand out
 

@@ -285,6 +285,7 @@ pub fn run() {
             connectors::instamart_cart_read,
             connectors::instamart_cart_write,
             widgets::connector_widget,
+            widgets::artifact_page,
             connector_auth::connector_authorize,
             connector_auth::connector_cancel_authorize,
             connector_auth::connector_save_secrets,

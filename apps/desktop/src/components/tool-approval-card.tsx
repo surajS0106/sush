@@ -3,10 +3,11 @@
 // language as AskUserCard: one card, the request as the heading, pill actions
 // in the footer.
 
-import { ChevronRightIcon, FolderIcon, PlugIcon, ScrollTextIcon, TimerIcon } from "lucide-react";
+import { ChevronRightIcon, EyeIcon, FolderIcon, PencilIcon, PlugIcon, ScrollTextIcon, ShieldAlertIcon, TimerIcon, Trash2Icon } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import type { ActionKind } from "@/lib/action-kind";
 import { cn } from "@/lib/utils";
 
 interface ToolApprovalCardProps {
@@ -226,6 +227,46 @@ interface WorkspaceApprovalCardProps {
   onAllowAll?: () => void;
   /** Defaults to a folder. */
   icon?: React.ComponentType<{ className?: string }>;
+  /** What it does, shown as a label beside the question. */
+  kind?: ActionKind;
+}
+
+const KINDS: Record<ActionKind, { label: string; hint: string; icon: React.ComponentType<{ className?: string }>; className: string }> = {
+  looks: {
+    label: "Only looks",
+    hint: "Reads files or the repository and changes nothing.",
+    icon: EyeIcon,
+    className: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+  },
+  changes: {
+    label: "Changes files",
+    hint: "Creates or changes files. You can undo the file edits from this turn.",
+    icon: PencilIcon,
+    className: "bg-amber-500/10 text-amber-700 dark:text-amber-300",
+  },
+  deletes: {
+    label: "Deletes",
+    hint: "Deletes files, branches or uncommitted work. A command's deletions may not be undoable.",
+    icon: Trash2Icon,
+    className: "bg-red-500/10 text-red-700 dark:text-red-300",
+  },
+  risky: {
+    label: "Risky",
+    hint: "Runs as administrator, touches disks or the system, or runs something it downloads.",
+    icon: ShieldAlertIcon,
+    className: "bg-red-500/15 text-red-700 dark:text-red-300",
+  },
+};
+
+/** A pill saying what a call does: only looks, changes files, deletes, or risky. */
+export function ActionKindBadge({ kind }: { kind: ActionKind }) {
+  const { label, hint, icon: Icon, className } = KINDS[kind];
+  return (
+    <span title={hint} className={cn("inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium", className)}>
+      <Icon className="size-3" />
+      {label}
+    </span>
+  );
 }
 
 export function WorkspaceApprovalCard({
@@ -236,6 +277,7 @@ export function WorkspaceApprovalCard({
   onDeny,
   onAllowAll,
   icon: Icon = FolderIcon,
+  kind,
 }: WorkspaceApprovalCardProps) {
   return (
     <div className="w-full max-w-xl">
@@ -248,7 +290,10 @@ export function WorkspaceApprovalCard({
             <Icon className="size-4" />
           </span>
           <div className="min-w-0 flex-1">
-            <div className="text-sm font-medium break-words">{title}</div>
+            <div className="flex items-start gap-2">
+              <div className="min-w-0 flex-1 text-sm font-medium break-words">{title}</div>
+              {kind && <ActionKindBadge kind={kind} />}
+            </div>
             {note && <p className="mt-0.5 text-xs text-muted-foreground">{note}</p>}
             {children && <div className="mt-2.5">{children}</div>}
           </div>

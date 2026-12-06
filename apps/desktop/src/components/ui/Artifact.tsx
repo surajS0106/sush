@@ -11,6 +11,7 @@ import {
   XIcon as PhX,
 } from "@phosphor-icons/react";
 import { MessageResponse } from "@/components/ai-elements/message";
+import { highlighterFor, type Highlighter } from "@/lib/highlight";
 
 type ViewMode = "preview" | "raw";
 
@@ -63,25 +64,79 @@ function ShimmerLines() {
   );
 }
 
-function CodeLines({ code }: { code: string }) {
+type Token = { content: string; htmlStyle?: Record<string, string> };
+
+/** Past this the code stays plain: it's re-tokenized as it streams. */
+const HIGHLIGHT_LIMIT = 200_000;
+
+/** `code` split into shiki tokens per line, for `lang`; null until ready, or when it can't. Lags a streaming
+ *  body by a beat rather than re-tokenizing on every chunk. */
+function useTokens(code: string, lang: string | undefined) {
+  const [tokens, setTokens] = useState<Token[][] | null>(null);
+  useEffect(() => {
+    if (!lang || lang === "text" || code.length > HIGHLIGHT_LIMIT) {
+      setTokens(null);
+      return;
+    }
+    let live = true;
+    const timer = setTimeout(() => {
+      highlighterFor(lang)
+        .then((h) => {
+          if (!live || !h) return;
+          const out = h.codeToTokens(code, { lang: lang as Parameters<Highlighter["codeToTokens"]>[1]["lang"], themes: { light: "github-light", dark: "github-dark" }, defaultColor: "light" });
+          setTokens(out.tokens);
+        })
+        .catch(() => {});
+    }, 80);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [code, lang]);
+  return tokens;
+}
+
+/** Shiki's CSS-style keys (`font-style`) as React's (`fontStyle`); custom properties (`--shiki-dark`) stay. */
+function reactStyle(style: Record<string, string> | undefined): React.CSSProperties | undefined {
+  if (!style) return undefined;
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(style)) out[k.startsWith("--") ? k : k.replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = v;
+  return out;
+}
+
+export function CodeLines({ code, lang }: { code: string; /** Shiki language id (`langFor`); plain without. */ lang?: string }) {
   const shouldReduceMotion = useReducedMotion();
   const lines = code.split("\n");
+  const tokens = useTokens(code, lang);
   return (
-    <div className="overflow-x-auto px-4 py-4">
+    <div className="artifact-code overflow-x-auto px-4 py-4">
       <table className="border-collapse font-mono text-[13px] leading-relaxed">
         <tbody>
-          {lines.map((line, i) => (
-            <motion.tr
-              key={i}
-              initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, x: -6 }}
-              animate={{ opacity: 1, x: 0 }}
-              // Stagger only the first screenful; later lines (and lines streamed in) appear at once.
-              transition={{ duration: 0.22, delay: i < 24 ? i * 0.035 : 0, ease: [0.16, 1, 0.3, 1] }}
-            >
-              <td className="select-none pr-4 text-right text-stone-300 dark:text-stone-100/25">{i + 1}</td>
-              <td className="whitespace-pre text-stone-800 dark:text-stone-200">{line || " "}</td>
-            </motion.tr>
-          ))}
+          {lines.map((line, i) => {
+            // Tokens can trail the text while it streams: use a line's only when it still matches.
+            const row = tokens?.[i];
+            const colored = row && row.map((t) => t.content).join("") === line ? row : null;
+            return (
+              <motion.tr
+                key={i}
+                initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, x: -6 }}
+                animate={{ opacity: 1, x: 0 }}
+                // Stagger only the first screenful; later lines (and lines streamed in) appear at once.
+                transition={{ duration: 0.22, delay: i < 24 ? i * 0.035 : 0, ease: [0.16, 1, 0.3, 1] }}
+              >
+                <td className="select-none pr-4 text-right align-top text-stone-300 dark:text-stone-100/25">{i + 1}</td>
+                <td className="whitespace-pre text-stone-800 dark:text-stone-200">
+                  {colored && line
+                    ? colored.map((t, j) => (
+                        <span key={j} style={reactStyle(t.htmlStyle)}>
+                          {t.content}
+                        </span>
+                      ))
+                    : line || " "}
+                </td>
+              </motion.tr>
+            );
+          })}
         </tbody>
       </table>
     </div>

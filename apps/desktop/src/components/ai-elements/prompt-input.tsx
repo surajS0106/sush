@@ -239,7 +239,13 @@ const useOptionalProviderAttachments = () =>
 
 export type PromptInputProviderProps = PropsWithChildren<{
   initialInput?: string;
+  /** Keeps the typed text under this key while the composer is unmounted (another page opened), so coming
+   * back finds it where it was. Once a key has a draft, it wins over `initialInput`. */
+  draftKey?: string;
 }>;
+
+// Unsent composer text by `draftKey`, for this window's lifetime.
+const drafts = new Map<string, string>();
 
 /**
  * Optional global provider that lifts PromptInput state outside of PromptInput.
@@ -247,11 +253,17 @@ export type PromptInputProviderProps = PropsWithChildren<{
  */
 export const PromptInputProvider = ({
   initialInput: initialTextInput = "",
+  draftKey,
   children,
 }: PromptInputProviderProps) => {
   // ----- textInput state
-  const [textInput, setTextInput] = useState(initialTextInput);
+  const [textInput, setTextInput] = useState(() =>
+    draftKey !== undefined && drafts.has(draftKey) ? drafts.get(draftKey)! : initialTextInput
+  );
   const clearInput = useCallback(() => setTextInput(""), []);
+  useEffect(() => {
+    if (draftKey !== undefined) drafts.set(draftKey, textInput);
+  }, [draftKey, textInput]);
 
   // ----- attachments state (global when wrapped)
   const [attachmentFiles, setAttachmentFiles] = useState<

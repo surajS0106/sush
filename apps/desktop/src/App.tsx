@@ -23,7 +23,7 @@ import { WikiPage } from "@/components/wiki-page";
 import { IncognitoToggle, SessionDialogs, SessionMenu } from "@/components/session-actions";
 import { ShareActivityButton } from "@/components/share-activity";
 import { JoinSessionDialog, ShareButton, SharePresence } from "@/components/shared-sessions";
-import { lastActiveTab, SessionTabs, useTabs } from "@/components/session-tabs";
+import { lastActiveTab, onlyTab, SessionTabs, useTabs } from "@/components/session-tabs";
 import { SettingsDialog } from "@/components/settings-dialog";
 import { WhatsNewDialog } from "@/components/changelog";
 import { checkWhatsNew } from "@/lib/changelog";
@@ -58,16 +58,24 @@ import { useBackKey } from "@/lib/back";
 import { cn, focusComposer, isMobile, isPhone } from "@/lib/utils";
 import { startPriceAlerts } from "@/lib/price-alerts";
 import { startRoomSush } from "@/lib/room-sush";
-import { whenLeader } from "@/lib/windows";
+import { IS_MAIN_WINDOW, whenLeader } from "@/lib/windows";
 import { addWorkspace, getWorkspaces, openFile } from "@/lib/workspaces";
 
 export default function App() {
+  // The app opens on a new chat as its only tab (an untouched one is reused); a window opened for a dragged-out
+  // tab opens on that tab. Before reading the conversations, so the first render already has it.
+  const [initialId] = useState(() => {
+    if (!IS_MAIN_WINDOW) return lastActiveTab();
+    const id = getOrCreateEmptyConversation().id;
+    onlyTab(id);
+    return id;
+  });
   const conversations = useConversations();
   const { providers, catalog, refresh } = useProviders();
   const ids = conversations.map((c) => c.id);
   // The main area shows the open session, or a page like Automations; opening any session goes back to it.
   // Back and forward walk both, so leaving a chat for Connectors and pressing back returns to the chat.
-  const [{ page, id: activeId }, go, nav] = useNavHistory(lastActiveTab() ?? conversations[0]?.id ?? null, ids, isPhone() ? "home" : "session");
+  const [{ page, id: activeId }, go, nav] = useNavHistory(initialId ?? conversations[0]?.id ?? null, ids, isPhone() ? "home" : "session");
   const setPage = (page: Page) => go((cur) => ({ page, id: cur.id }));
   const setActiveId = (id: string | null) => go({ page: "session", id });
   // A session someone shared with this app, watched on a page of its own; it isn't one of ours, so it has no tab.
@@ -358,7 +366,7 @@ export default function App() {
               )}
               {page === "docs" && <DocsPage onOpenSession={tabs.openInNewTab} />}
               {page === "shared" && watched && (
-                <PromptInputProvider key={watched.threadId}>
+                <PromptInputProvider key={watched.threadId} draftKey={`shared:${watched.threadId}`}>
                   <ChatView
                     conversation={watchedConversation(watched)}
                     catalog={catalog}
@@ -370,7 +378,8 @@ export default function App() {
               )}
               {page === "session" && current && (
                 // Re-keyed on a prefill so the composer picks it up even if this chat was already open.
-                <PromptInputProvider key={prefilled?.id ?? current.id} initialInput={current.messages.length === 0 ? prefilled?.prompt : undefined}>
+                // The draft survives switching to another page; a new prefill starts a draft of its own.
+                <PromptInputProvider key={prefilled?.id ?? current.id} draftKey={prefilled ? `${current.id}:${prefilled.id}` : current.id} initialInput={current.messages.length === 0 ? prefilled?.prompt : undefined}>
                   <ChatView
                     conversation={current}
                     catalog={catalog}

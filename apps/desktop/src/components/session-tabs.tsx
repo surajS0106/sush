@@ -63,6 +63,11 @@ export function lastActiveTab(): string | null {
   return active && getConversations().some((c) => c.id === active) ? active : null;
 }
 
+/** Make `id` the strip's only tab (the main window at launch). */
+export function onlyTab(id: string) {
+  tabs.set({ open: [id], active: id });
+}
+
 /**
  * Keeps the open tabs in step with the open session. A session opened from
  * anywhere (history, a mode switch) replaces the active tab, as following a
