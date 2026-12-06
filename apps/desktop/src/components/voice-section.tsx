@@ -88,7 +88,6 @@ export function VoiceSection() {
             <DropdownMenu
               label="Voice model"
               align="end"
-              className="w-56"
               value={modelFor(settings, provider)}
               onChange={(m) => setVoiceModel(provider, m)}
               items={models.map((m) => ({ value: m.id, label: m.name }))}

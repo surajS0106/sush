@@ -1,8 +1,11 @@
 # Voice Mode — Design Notes
 
-Last updated: 2026-11-19
+Last updated: 2026-12-07
 
 ## What changed
+
+### 2026-12-07 (model dropdown placement)
+- Settings → Voice mode: the Model / Speech model dropdown no longer has a fixed 224 px width (`w-56`, `components/voice-section.tsx`). Its ghost trigger now sizes to the model's name and sits at the right edge of the row, like the other settings rows' controls. Before, the name sat at the left of the wider box and looked like it was floating mid-row.
 
 ### 2026-11-19 (user placeholders)
 - `VoiceEvent::SpeechStopped` now carries the `item_id` the server will transcribe the user's words into (`crates/sush-core/src/voice/mod.rs`, `realtime.rs`, mirrored in `lib/tauri.ts`). The placeholder bubble created on speech-stopped uses that id, so its transcript fills it directly (`lib/voice-session.ts`). Matching placeholders in order remains only for a server that sends no id.
