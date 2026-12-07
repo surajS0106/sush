@@ -87,6 +87,7 @@ import { openSettings } from "@/lib/library";
 import { useProjects, type Project } from "@/lib/projects";
 import { useCrmThreads } from "@/lib/crm";
 import { useNotebookThreads } from "@/lib/notebooks";
+import { useSimpleMode } from "@/lib/simple";
 import { useStepThreadIds } from "@/lib/workflows";
 import { useReportThreads } from "@/lib/reports";
 import { errorMessage } from "@/lib/tauri";
@@ -235,6 +236,8 @@ export function AppSidebar({
   const automations = useAutomations();
   const unseen = automations.some((a) => a.unseen);
   const { hiddenNav } = useLayout();
+  // Simple mode: New, search and the chats; no Cowork, pages, sharing or cards (`lib/simple.ts`).
+  const simple = useSimpleMode();
   const shown = NAV.filter((n) => !hiddenNav.includes(n.id));
   const hidden = NAV.filter((n) => hiddenNav.includes(n.id));
   const [editingNav, setEditingNav] = useState(false);
@@ -260,7 +263,7 @@ export function AppSidebar({
       <div data-tauri-drag-region className={cn("flex h-12 shrink-0 items-center gap-0.5 px-2 select-none", trafficLights && "pl-20")}>
         <NavControls nav={nav} />
         <span data-tauri-drag-region className="flex-1 self-stretch" />
-        {!isMobile && <ModeToggle mode={mode} onChange={onSwitchMode} />}
+        {!isMobile && !simple && <ModeToggle mode={mode} onChange={onSwitchMode} />}
       </div>
 
       <div className="flex flex-col gap-1.5 px-2 pb-2">
@@ -283,7 +286,7 @@ export function AppSidebar({
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton onClick={onNew} className="h-9 rounded-lg">
-              <PlusIcon /> <span>New</span>
+              <PlusIcon /> <span>{simple ? "New chat" : "New"}</span>
               {!isMobile && <kbd className="ml-auto font-sans text-xs text-muted-foreground">{NEW_SHORTCUT_LABEL}</kbd>}
             </SidebarMenuButton>
           </SidebarMenuItem>
@@ -298,6 +301,7 @@ export function AppSidebar({
           className="flex flex-col gap-4 pt-2 pb-4 [&_[data-sidebar=menu-button]:hover]:bg-transparent"
           highlightClassName="rounded-md bg-sidebar-accent"
         >
+          {!simple && (
           <SidebarGroup className="py-0">
             <SidebarMenu>
               {shown.map((n) =>
@@ -315,10 +319,13 @@ export function AppSidebar({
               <NavMoreMenu hidden={hidden} unseen={unseen} onOpen={openNav} onEdit={() => setEditingNav(true)} />
             </SidebarMenu>
           </SidebarGroup>
+          )}
           <EditSidebarDialog open={editingNav} onOpenChange={setEditingNav} />
 
-          <SharedGroup activeId={page === "shared" ? sharedId : null} onOpen={onOpenShared} onOpenSession={onSelect} />
+          {!simple && <SharedGroup activeId={page === "shared" ? sharedId : null} onOpen={onOpenShared} onOpenSession={onSelect} />}
 
+          {/* Simple mode lists projects only once there are some. */}
+          {(!simple || projects.length > 0) && (
           <SidebarGroup className="py-0">
             <div className={sectionHeaderClass}>
               <SidebarGroupLabel className={sectionLabelClass}>Projects</SidebarGroupLabel>
@@ -347,6 +354,7 @@ export function AppSidebar({
               )}
             </SidebarMenu>
           </SidebarGroup>
+          )}
 
           {pinned.length > 0 && (
             <SidebarGroup className="py-0">
@@ -368,7 +376,7 @@ export function AppSidebar({
 
           <SidebarGroup className="py-0">
             <div className={sectionHeaderClass}>
-              <SidebarGroupLabel className={sectionLabelClass}>Sessions</SidebarGroupLabel>
+              <SidebarGroupLabel className={sectionLabelClass}>{simple ? "Chats" : "Sessions"}</SidebarGroupLabel>
               <SessionsMenu showAll={showAll} onToggleShowAll={() => setShowAll(!showAll)} onNew={onNew} />
             </div>
 
@@ -393,7 +401,7 @@ export function AppSidebar({
       </SidebarContent>
 
       <SidebarFooter className="gap-3 pt-1">
-        <SidebarCards onNew={onNew} onCowork={() => onSwitchMode("cowork")} onAutomations={() => onOpenPage("automations")} />
+        {!simple && <SidebarCards onNew={onNew} onCowork={() => onSwitchMode("cowork")} onAutomations={() => onOpenPage("automations")} />}
         <SidebarMenu>
           <UpgradeButton />
           <SidebarMenuItem>

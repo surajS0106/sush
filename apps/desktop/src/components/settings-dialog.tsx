@@ -59,6 +59,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
+import { setSimpleMode, useSimpleMode } from "@/lib/simple";
 import { HoverHighlight, MotionHighlight } from "@/components/ui/motion-highlight";
 import { AvatarSprite, UserAvatar } from "@/components/user-avatar";
 import { loadCrm, saveSettings, useCrm } from "@/lib/crm";
@@ -377,6 +378,7 @@ function GeneralSection() {
 
   return (
     <Page>
+      <SimpleModeGroup />
       <Group title="Appearance">
         <Setting title="Theme">
           <ThemePicker value={theme} onChange={(t) => transitionTheme(() => setTheme(t))} />
@@ -458,6 +460,21 @@ function GeneralSection() {
       <OnboardingGroup />
       {isAndroid && <AboutGroup />}
     </Page>
+  );
+}
+
+/** Simple mode (`lib/simple.ts`): Sush as a plain chat app that answers quickly. */
+function SimpleModeGroup() {
+  const simple = useSimpleMode();
+  return (
+    <Group title="Simple mode">
+      <Setting
+        title="Simple mode"
+        description="Sush as a plain chat app: type a question, get a short answer quickly. Hides Cowork, the extra pages and the controls under the message box, and keeps the model's thinking to a minimum. Turn it off any time here."
+      >
+        <Switch checked={simple} onCheckedChange={setSimpleMode} aria-label="Simple mode" />
+      </Setting>
+    </Group>
   );
 }
 

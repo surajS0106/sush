@@ -5,6 +5,7 @@ import { toast } from "sonner";
 
 import { PromptInputProvider } from "@/components/ai-elements/prompt-input";
 import { AppSidebar, type Page, type SessionMode } from "@/components/app-sidebar";
+import { useSimpleMode } from "@/lib/simple";
 import { AutomationsPage } from "@/components/automations-page";
 import { BoardPage } from "@/components/board-page";
 import { CrmPage } from "@/components/crm-page";
@@ -113,8 +114,10 @@ export default function App() {
     (inPlace ? setActiveId : tabs.openInNewTab)(getOrCreateEmptyConversation(workspaceId).id);
   const startInProject = (projectId: string) => tabs.openInNewTab(getOrCreateEmptyConversation(undefined, projectId).id);
   // "New" starts the same kind of session as the one open: a chat (in the same project), or Cowork in the same folder.
+  // Simple mode has no Cowork (`lib/simple.ts`): New is always a chat.
+  const simple = useSimpleMode();
   const startNew = () =>
-    current?.workspaceId
+    current?.workspaceId && !simple
       ? startCowork(current.workspaceId)
       : current?.projectId && !current.incognito
         ? startInProject(current.projectId)

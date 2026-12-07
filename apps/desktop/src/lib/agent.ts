@@ -73,6 +73,7 @@ import {
   SENSITIVE_ON,
   writeMemory,
 } from "@/lib/memory";
+import { SIMPLE_STYLE } from "@/lib/simple";
 import { loadSkill, SKILL, SKILL_SAVE, skillSaveTool, skillsPrompt, skillTool } from "@/lib/skills";
 import { SLIDES_WRITE, slidesTool, validateSlides } from "@/lib/slides";
 import { createStore } from "@/lib/store";
@@ -256,6 +257,7 @@ export function buildContext({
   research,
   incognito = false,
   project,
+  simple = false,
 }: {
   askUser: boolean;
   research: boolean;
@@ -263,9 +265,12 @@ export function buildContext({
   incognito?: boolean;
   /** The project the chat is filed under, for its instructions. */
   project?: { name: string; instructions: string };
+  /** Simple mode's plain chat (`lib/simple.ts`). */
+  simple?: boolean;
 }): RequestContext {
   const prefs = library.prefs();
   const memory = prefs.memory && !incognito;
+  if (simple) return simpleContext({ memory, incognito, project });
   const referenceChats = prefs.referenceChats && !incognito;
   const sections: string[] = [ANSWER_STYLE];
 
@@ -356,6 +361,47 @@ export function buildContext({
   ];
 
   return { system: sections.join("\n\n---\n\n"), tools, research: web && research };
+}
+
+/**
+ * Simple mode's context (`lib/simple.ts`): a plain chat that answers quickly. A short prompt, and of the
+ * tools only web search, images and memory, so a greeting sends a couple of thousand tokens, not ten, and
+ * the model has no plans, cards or questions to stop for. Nothing is deferred, so there's no tool list either.
+ */
+function simpleContext({
+  memory,
+  incognito,
+  project,
+}: {
+  memory: boolean;
+  incognito: boolean;
+  project?: { name: string; instructions: string };
+}): RequestContext {
+  const prefs = library.prefs();
+  const sections: string[] = [SIMPLE_STYLE];
+  if (project?.instructions.trim()) {
+    sections.push(
+      `This chat is part of the user's "${project.name}" project. Follow the project's instructions:\n\n` +
+      `<project_instructions>\n${project.instructions.trim()}\n</project_instructions>`,
+    );
+  }
+  if (memory) {
+    sections.push(
+      "You have a long-term memory about this user, stored on their device. Use it to personalise answers without " +
+      "mentioning it. Save things worth remembering with memory_write; don't save one-off details.\n\n" +
+      `${ORGANISATION}\n\n${prefs.memorySensitive ? SENSITIVE_ON : SENSITIVE_OFF}\n\n${renderMemory()}`,
+    );
+  }
+  const images = imagesEnabled();
+  if (images) sections.push(IMAGES_SECTION);
+  const web = prefs.webSearch;
+  if (web) sections.push(WEB_SECTION);
+  const tools: ToolSpec[] = [
+    ...(web ? [webSearchTool, webFetchTool] : []),
+    ...(images ? [imageTool] : []),
+    ...(memory && !incognito ? memoryTools : []),
+  ];
+  return { system: sections.join("\n\n---\n\n"), tools, research: false };
 }
 
 /** How to answer a question about a period in few steps: filter, don't list everything. */
@@ -470,10 +516,15 @@ export const TOOLS_LOAD = "tools_load";
 // image_generate is always offered (not here) so "draw me…" starts drawing on the first step, and so are
 // map_show and location_get: deferred, a model asked for directions would search the web and promise "the map
 // below" without loading them, and the map only appeared once the user asked again.
-const DEFERRED = new Set([SLIDES_WRITE, DOCX_EDIT, AUTOMATION_SAVE, SKILL_SAVE, FLIGHTS_SEARCH, WEATHER_SHOW, BOARD_SEARCH, BOARD_WRITE, CRM_SEARCH, CRM_READ, CRM_WRITE, CRM_LOG, WORKFLOW_LIST, WORKFLOW_RUN, ...APP_TOOL_NAMES]);
+// The doc tools (~1.5K tokens, doc_write carries the whole house style) load on demand too, and are offered
+// from the start once the thread has a doc (`DOCS_UNDEFERRED`), so revising one never needs a load.
+const DEFERRED = new Set([...DOC_TOOL_NAMES, SLIDES_WRITE, DOCX_EDIT,AUTOMATION_SAVE, SKILL_SAVE, FLIGHTS_SEARCH, WEATHER_SHOW, BOARD_SEARCH, BOARD_WRITE, CRM_SEARCH, CRM_READ, CRM_WRITE, CRM_LOG, WORKFLOW_LIST, WORKFLOW_RUN, ...APP_TOOL_NAMES]);
 
 /** The CRM tools, offered from the start where the CRM is the subject (its page, an @crm message). */
 export const CRM_UNDEFERRED: ReadonlySet<string> = new Set([CRM_SEARCH, CRM_READ, CRM_WRITE, CRM_LOG]);
+
+/** The doc tools, offered from the start once a chat has a doc, and for models that write docs as text. */
+export const DOCS_UNDEFERRED: ReadonlySet<string> = DOC_TOOL_NAMES;
 
 /** Starts a sub-agent. Rust offers and runs it (`sush_core::agent::subagents`). */
 export const SPAWN_AGENT = "spawn_agent";

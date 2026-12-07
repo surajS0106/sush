@@ -85,6 +85,7 @@ import { autoPlacedPhotos, placedPhotos } from "@/lib/topic";
 import { usePrefs } from "@/lib/library";
 import { modelLogo, providerLogo } from "@/lib/logos";
 import { mentionSegments } from "@/lib/mentions";
+import { useSimpleMode } from "@/lib/simple";
 import { parseSlash } from "@/lib/skills";
 import { autoOpenDeck, deckViews, SLIDES_WRITE, useDeckPanel, type Decks } from "@/lib/slides";
 import { autoOpenDocs, DOC_EDIT, DOC_READ, DOC_WRITE, docCalls, useDocPanel, type DocCalls } from "@/lib/docs";
@@ -1081,6 +1082,8 @@ const ChatMessage = memo(function ChatMessage({
   branchCall,
 }: ChatMessageProps) {
   const [editing, setEditing] = useState(false);
+  // Simple mode keeps a reply to its answer: thinking folded, no stats (`lib/simple.ts`).
+  const simple = useSimpleMode() && !workspaceId;
   // Web pages the reply cites inline, numbered by first citation.
   const sources = useMemo(() => (message.role === "assistant" ? citedSources(message) : []), [message]);
   const sourceKey = sources.map((s) => s.url).join("\n");
@@ -1137,8 +1140,10 @@ const ChatMessage = memo(function ChatMessage({
       case "reasoning":
         // Chats saved before thinking summaries were requested can hold empty ones.
         if (!part.text) return null;
+        // In simple mode, a folded "Thinking…" while it thinks, then nothing.
+        if (simple && !(streaming && part.state === "streaming")) return null;
         return (
-          <Reasoning key={key} isStreaming={streaming && part.state === "streaming"}>
+          <Reasoning key={key} isStreaming={streaming && part.state === "streaming"} defaultOpen={simple ? false : undefined}>
             <ReasoningTrigger />
             <ReasoningContent>{part.text}</ReasoningContent>
           </Reasoning>
@@ -1328,7 +1333,7 @@ const ChatMessage = memo(function ChatMessage({
                 />
               )}
             </MessageActions>
-            {(model || outputTokens !== undefined) && (
+            {!simple && (model || outputTokens !== undefined) && (
               <MessageStats
                 model={model}
                 logo={logo}

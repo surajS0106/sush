@@ -24,7 +24,7 @@ import type { FileUIPart } from "ai";
 import { useMemo, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 
-import { buildContext, CRM_UNDEFERRED, crmContext, notebookContext, runTool, runTools, setToolRunning, type ToolResult } from "@/lib/agent";
+import { buildContext, CRM_UNDEFERRED, crmContext, DOCS_UNDEFERRED, notebookContext, runTool, runTools, setToolRunning, type ToolResult } from "@/lib/agent";
 import { budgetBlock } from "@/lib/budget";
 import { applyCrmActivities, applyCrmEvent, applyCrmGone, applyCrmRecords, applyCrmSettings, applyCrmViews, isCrmThread } from "@/lib/crm";
 import { CRM_MENTION_NOTE, mentionsCrm } from "@/lib/crm-tools";
@@ -35,7 +35,8 @@ import { expandMentions, mentionSegments } from "@/lib/mentions";
 import { recordModelUse } from "@/lib/model-usage";
 import { getProject } from "@/lib/projects";
 import { capsFor, reasoningRequest } from "@/lib/reasoning";
-import { applyDoc, applyDocGone, DOC_AS_TEXT, DOC_WRITE, docsAsText } from "@/lib/docs";
+import { SIMPLE_REASONING } from "@/lib/simple";
+import { applyDoc, applyDocGone, DOC_AS_TEXT, DOC_TOOL_NAMES, DOC_WRITE, docsAsText } from "@/lib/docs";
 import { applyNotebook, applyNotebookGone, isNotebookThread } from "@/lib/notebooks";
 import { applyReport, isReportThread, reportForThread, reportRunTools } from "@/lib/reports";
 import { expandSlash } from "@/lib/skills";
@@ -433,12 +434,19 @@ function runConfig(id: string, messages: SushUIMessage[]): RunConfig {
   const convo = getConversations().find((c) => c.id === id);
   // A chat on the CRM page works on the CRM from the start.
   const crm = isCrmThread(id);
+  // Simple mode makes plain chats quick (`lib/simple.ts`); a Cowork session keeps its tools.
+  const simple = prefs.simple && !crm && !threadMeta(id)?.workspaceId;
   const ctx = buildContext({
     askUser: getAskUser(),
     research: research.get(id) ?? false,
     incognito: !!convo?.incognito,
     project: getProject(convo?.projectId),
+    simple,
   });
+  if (simple) {
+    const quick = reasoningRequest(capsFor(target.providerId, formats.get(target.providerId), target.model), SIMPLE_REASONING);
+    return { providerId: target.providerId, model: target.model, system: ctx.system ?? null, tools: runTools(ctx.tools), research: false, ...quick, expansions: {}, simple: true };
+  }
   let crmMentioned = crm;
   // `/skill args` reaches the model as the skill's instructions plus the arguments,
   // and `@connector` with a note to use that connector.
@@ -465,6 +473,9 @@ function runConfig(id: string, messages: SushUIMessage[]): RunConfig {
   // Last, so the rest of the prompt stays the same prefix for every model (prompt caching).
   const asText = docsAsText(target.model) && ctx.tools.some((t) => t.name === DOC_WRITE);
   const system = asText ? `${ctx.system ?? ""}\n\n${DOC_AS_TEXT}` : (ctx.system ?? null);
+  // The doc tools load on demand until the chat has a doc (or the model writes docs as text).
+  const docsOffered = asText || messages.some((m) => m.parts.some((p) => p.type === "dynamic-tool" && DOC_TOOL_NAMES.has(p.toolName)));
+  const offered = new Set([...(crmMentioned ? CRM_UNDEFERRED : []), ...(docsOffered ? DOCS_UNDEFERRED : [])]);
   return {
     providerId: target.providerId,
     model: target.model,
@@ -472,7 +483,7 @@ function runConfig(id: string, messages: SushUIMessage[]): RunConfig {
     // A connector the user @-mentioned is offered from the start; the rest load on demand.
     tools: runTools(ctx.tools, {
       mentioned: mentionedConnectors(messages),
-      offered: crmMentioned ? CRM_UNDEFERRED : undefined,
+      offered,
     }),
     research: ctx.research,
     ...reasoning,

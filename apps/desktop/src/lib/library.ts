@@ -75,9 +75,16 @@ export interface Prefs {
   thinking: boolean | null;
   /** The composer's effort level; null follows the model. */
   reasoningEffort: import("@/lib/tauri").Effort | null;
+  /**
+   * Simple mode: Sush as a plain chat app. Chats get a short prompt, a few tools and the least
+   * thinking the model allows, so replies come quickly; the UI hides Cowork, the extra pages and
+   * the composer's controls (`lib/simple.ts`).
+   */
+  simple: boolean;
 }
 
 const DEFAULT_PREFS: Prefs = {
+  simple: false,
   thinking: null,
   reasoningEffort: null,
   memory: true,

@@ -125,6 +125,10 @@ pub struct RunConfig {
     /// that one call, marked [`DIRECT`], and it ends when the call has its result.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub direct: Option<DirectCall>,
+    /// The UI's simple mode: a plain chat kept quick, so the host adds no sub-agents
+    /// (their tool would bring back the deferred list and `tools_load`).
+    #[serde(default)]
+    pub simple: bool,
 }
 
 /// See [`RunConfig::direct`]. The tool must be among the config's tools.

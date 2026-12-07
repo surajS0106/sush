@@ -71,9 +71,11 @@ interface ComposerMenuProps {
   /** Image mode: the chat is an image chat, so its messages are drawn. */
   imageMode: boolean;
   onImageMode: (on: boolean) => void;
+  /** Simple mode (`lib/simple.ts`): only files and images. */
+  simple?: boolean;
 }
 
-export function ComposerMenu({ target, messages, researchAvailable, onOpenSettings, onSend, imageMode, onImageMode }: ComposerMenuProps) {
+export function ComposerMenu({ target, messages, researchAvailable, onOpenSettings, onSend, imageMode, onImageMode, simple = false }: ComposerMenuProps) {
   const imagesReady = useImagesReady();
   const { attachments } = usePromptInputController();
   const askUser = useAskUser();
@@ -137,6 +139,8 @@ export function ComposerMenu({ target, messages, researchAvailable, onOpenSettin
             {imageMode ? "Stop creating images" : "Create image"}
           </Label>
         </PromptInputActionMenuItem>
+        {!simple && (
+        <>
         {/* A phone has no folders to add. */}
         {!isMobile && (
           <PromptInputActionMenuItem onSelect={() => void addFolder()}>
@@ -225,6 +229,8 @@ export function ComposerMenu({ target, messages, researchAvailable, onOpenSettin
         <PromptInputActionMenuItem onSelect={onOpenSettings}>
           <SettingsIcon /> <Label hint="Models and API keys">Manage providers</Label>
         </PromptInputActionMenuItem>
+        </>
+        )}
       </PromptInputActionMenuContent>
     </PromptInputActionMenu>
   );

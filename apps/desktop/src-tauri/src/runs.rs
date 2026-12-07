@@ -1116,8 +1116,10 @@ async fn prepare(
         return Ok((config, Some(cowork), Some(ReportRun { report, role }), None));
     }
     let Some(workspace) = workspace else {
-        // A plain chat seldom needs sub-agents, so their tool loads on demand there.
-        add_subagents(&mut config, thread, true);
+        // A plain chat seldom needs sub-agents, so their tool loads on demand there; a simple one gets none.
+        if !config.simple {
+            add_subagents(&mut config, thread, true);
+        }
         return Ok((config, None, None, None));
     };
     let fs = WorkspaceFs::open(Path::new(&workspace.root)).map_err(AppError::Invalid)?;

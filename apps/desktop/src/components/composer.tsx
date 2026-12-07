@@ -37,6 +37,7 @@ import { canGenerateImages, defaultImageApi, setImageChat, setImageSettings, use
 import { isChatModel } from "@/lib/model-names";
 import { topModels, useModelUsage } from "@/lib/model-usage";
 import { useNotebookForThread } from "@/lib/notebooks";
+import { useSimpleMode } from "@/lib/simple";
 import { FOLDER_MEDIA_TYPE, type ModelTarget, type SushUIMessage } from "@/lib/transport";
 import { cn } from "@/lib/utils";
 
@@ -148,6 +149,8 @@ export function Composer({
   const imagesReady = useImagesReady();
   const imageMode = (conversationId ? storedImageMode : localImageMode) && imagesReady && !notebook;
   const imageModel = useActiveImageSettings();
+  // Simple mode: just the box, attachments, the mic and send (`lib/simple.ts`).
+  const simple = useSimpleMode() && !workspaceId && !notebook;
   // Like ChatGPT: with nothing typed, the send button starts a voice conversation instead. Only with nothing
   // typed: with a draft but no model picked yet, it stays the send button and says what's missing.
   const offerVoice = !!conversationId && !busy && !hasDraft && !imageMode && !notebook && !dictating;
@@ -354,6 +357,7 @@ export function Composer({
                 onSend={(text) => onSubmit({ text, files: [] })}
                 imageMode={imageMode}
                 onImageMode={setImageMode}
+                simple={simple}
               />
             )}
             {/* Shrinks in a narrow panel or a phone: the model name truncates first (down to its logo), the send button never does. */}
@@ -361,7 +365,9 @@ export function Composer({
               {/* Cowork only: how many sub-agents are working, and the Agent map. Leads the session's controls. */}
               {conversationId && workspaceId && !notebook && <AgentsChip threadId={conversationId} messages={messages} />}
               {/* A notebook's source tools never ask, so there's no approval mode to pick. */}
-              {!notebook && <PermissionModePicker workspaceId={workspaceId} />}
+              {!notebook && !simple && <PermissionModePicker workspaceId={workspaceId} />}
+              {/* Simple mode shows the model picker only until a model is picked. */}
+              {(!simple || !target) && (
               <div className="composer-pill min-w-16 shrink! @sm:min-w-24 [&_button]:max-w-full [&_button]:border [&_button]:border-foreground/10 [&_button]:bg-foreground/[0.03] [&_button]:text-foreground [&_button]:shadow-xs [&_button]:hover:bg-foreground/[0.06] dark:[&_button]:border-white/10 dark:[&_button]:bg-white/5 dark:[&_button]:hover:bg-white/10">
                 <ModelPicker
                   catalog={catalog}
@@ -371,12 +377,15 @@ export function Composer({
                   drawing={imageMode ? imageModel : null}
                 />
               </div>
+              )}
               {/* An image chat runs no chat model, so its control is the image's quality, not thinking. */}
-              {imageMode ? <ImageQualityPicker image={imageModel} /> : <ReasoningPicker catalog={catalog} target={target} />}
+              {imageMode ? <ImageQualityPicker image={imageModel} /> : !simple && <ReasoningPicker catalog={catalog} target={target} />}
               {/* A phone-narrow composer has no room for it; the send button comes first. */}
-              <span className="flex @max-sm:hidden">
-                <ContextMeter catalog={catalog} target={target} messages={messages} conversationId={conversationId} busy={busy} />
-              </span>
+              {!simple && (
+                <span className="flex @max-sm:hidden">
+                  <ContextMeter catalog={catalog} target={target} messages={messages} conversationId={conversationId} busy={busy} />
+                </span>
+              )}
               <Tooltip>
                 <TooltipTrigger asChild>
                   <button
@@ -477,9 +486,10 @@ export function Composer({
         {notebook ? (
           <NotebookComposerDock notebook={notebook} />
         ) : (
-          <ComposerDock conversationId={conversationId} workspaceId={workspaceId} started={started} />
+          !simple && <ComposerDock conversationId={conversationId} workspaceId={workspaceId} started={started} />
         )}
       </div>
+      {!simple && (
       <p className="px-1 text-right text-[11px] text-muted-foreground in-data-mobile:hidden opacity-0 transition-opacity duration-200 group-focus-within/composer:opacity-100">
         <kbd className="rounded border px-1 py-0.5 font-sans">Enter</kbd> to send ·{" "}
         <kbd className="rounded border px-1 py-0.5 font-sans">Shift+Enter</kbd> for new line ·{" "}
@@ -491,6 +501,7 @@ export function Composer({
         )}
         <kbd className="rounded border px-1 py-0.5 font-sans">Ctrl+D</kbd> to dictate
       </p>
+      )}
       <DictationErrorDialog
         failure={dictation.failure}
         providers={speechProviders}

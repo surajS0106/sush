@@ -1137,6 +1137,8 @@ export interface RunConfig {
    * that call, marked `direct`, and the run ends with its result (`sush_core::agent::run::RunConfig::direct`).
    */
   direct?: { name: string; input: unknown };
+  /** Simple mode's plain chat (`lib/simple.ts`): Rust adds no sub-agents. */
+  simple?: boolean;
 }
 
 export type StreamFrame = { type: "event"; event: ChatEvent } | { type: "end" };

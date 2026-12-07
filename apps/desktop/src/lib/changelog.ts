@@ -31,7 +31,17 @@ export interface Release {
 export const UNRELEASED_SUMMARY = "";
 
 /** Landed since the last release: the notes of the version main is building (`__APP_VERSION__`). */
-export const UNRELEASED: Change[] = [];
+export const UNRELEASED: Change[] = [
+  {
+    kind: "new",
+    title: "Simple mode",
+    text: "Settings → General → Simple mode turns Sush into a plain chat app: type a question and get a short answer quickly. It hides Cowork, the extra pages and the controls under the message box, and keeps the model's thinking to a minimum.",
+  },
+  {
+    kind: "improved",
+    text: "Chats cost less: the tools for writing docs now load only when a chat needs a doc, so every message in a chat without one sends about 1,500 fewer tokens.",
+  },
+];
 
 /** Released versions, newest first. */
 const RELEASED: Release[] = [
